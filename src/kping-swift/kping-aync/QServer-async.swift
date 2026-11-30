@@ -25,7 +25,7 @@ import Network
 ///Clase QServer. Escucha por conexiones QUIC.
 @available(macOS 12, *)
 @available(iOS 15, *)
-actor QServer {
+actor QServerAsync {
 
     /// port de escucha
     let port: NWEndpoint.Port

@@ -25,7 +25,7 @@ import Network
 /// Clase QClient encapsula las funcionalidades de un cliente utilizando el protocolo QUIC con UDP y con TLS
 @available(macOS 12, *)
 @available(iOS 15, *)
-actor QClient {
+actor QClientAsync {
 
     /// remote host
     private let host: NWEndpoint.Host

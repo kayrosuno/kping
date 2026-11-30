@@ -36,13 +36,21 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		A95B7CF62F376DB2002A8555 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+		A951C43530AA133A0057BB8D /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				"QClient-async.swift",
 				"QServer-async.swift",
 			);
 			target = A96821D22EF773530046E34D /* kpingApp */;
+		};
+		A951C43730AA13970057BB8D /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"QClient-async.swift",
+				"QServer-async.swift",
+			);
+			target = A9C97B322F22E1FE00811083 /* kping-async */;
 		};
 		A96822352EF775630046E34D /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -83,7 +91,7 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A95B7CF52F376DB2002A8555 /* kping-aync */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A95B7CF62F376DB2002A8555 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = "kping-aync"; sourceTree = "<group>"; };
+		A95B7CF52F376DB2002A8555 /* kping-aync */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A951C43530AA133A0057BB8D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, A951C43730AA13970057BB8D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = "kping-aync"; sourceTree = "<group>"; };
 		A96821D42EF773530046E34D /* kpingApp */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A968223B2EF775A10046E34D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = kpingApp; sourceTree = "<group>"; };
 		A968222B2EF774650046E34D /* kping-cli */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (A96822352EF775630046E34D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, A9C97B3B2F22E23600811083 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = "kping-cli"; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -315,7 +323,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.3.4;
+				MARKETING_VERSION = 0.3.5;
 				PRODUCT_BUNDLE_IDENTIFIER = uno.kayros.kping;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -371,7 +379,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.3.4;
+				MARKETING_VERSION = 0.3.5;
 				PRODUCT_BUNDLE_IDENTIFIER = uno.kayros.kping;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -395,6 +403,7 @@
 				DEVELOPMENT_TEAM = AK37TK8X2Y;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = "uno.kayros.kping-cli-async";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
@@ -409,6 +418,7 @@
 				DEVELOPMENT_TEAM = AK37TK8X2Y;
 				ENABLE_HARDENED_RUNTIME = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = "uno.kayros.kping-cli-async";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
@@ -545,7 +555,7 @@
 		A9D1DB142B0197EC00EA545C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -559,7 +569,7 @@
 		A9D1DB152B0197EC00EA545C /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_HARDENED_RUNTIME = YES;

@@ -147,13 +147,27 @@ actor QClient {
         }
         
         //handle de cambio de estado
-        nwConnection!.stateUpdateHandler = handleClientConnectionStateChanged ?? self.clientCLIHandleConnectionStateChanged(to:)
+        if let handleClientConnectionStateChanged {
+            nwConnection!.stateUpdateHandler = handleClientConnectionStateChanged
+        } else {
+            nwConnection!.stateUpdateHandler = { [weak self] state in
+                Task {
+                    await self?.clientCLIHandleConnectionStateChanged(to: state)
+                }
+            }
+        }
 
         //Establecer la funcion de recepción
+        let receiveHandler = handleClientReceiveData ?? { [weak self] content, contentContext, isComplete, error in
+            Task {
+                await self?.clientCLIHandleReceiveData(content, contentContext, isComplete, error)
+            }
+        }
         nwConnection!.receive(
             minimumIncompleteLength: 10,
             maximumLength: KPingState.MTU,
-            completion: handleClientReceiveData ?? self.clientCLIHandleReceiveData(_:_:_:_:) )
+            completion: receiveHandler
+        )
               
         //start Connection to remote server
         nwConnection?.start(queue: networkQueue!)
@@ -370,10 +384,15 @@ actor QClient {
 
         //Registrar de nuevo el handler
         //Establecer handle de recepción
+        let receiveHandler = handleClientReceiveData ?? { [weak self] content, contentContext, isComplete, error in
+            Task {
+                await self?.clientCLIHandleReceiveData(content, contentContext, isComplete, error)
+            }
+        }
         nwConnection?.receive(
             minimumIncompleteLength: 1,
             maximumLength: KPingState.MTU,
-            completion: handleClientReceiveData ?? self.clientCLIHandleReceiveData(_:_:_:_:)
+            completion: receiveHandler
         )
     }
 
