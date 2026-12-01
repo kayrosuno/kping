@@ -1,6 +1,6 @@
 //
 //  QClient.swift
-//  
+//
 //
 //  Created by Alejandro Garcia on 16/5/23.
 //
@@ -19,10 +19,27 @@
 //  See the License for the specific language governing permissions and
 //  limitations under the License.
 
+import Darwin
 import Foundation
 import Network
 
-/// Clase QClient encapsula las funcionalidades de un cliente utilizando el protocolo QUIC con UDP y con TLS
+/// Muestra medida por el motor de ping, independiente de la UI.
+nonisolated struct ClientSample: Sendable {
+    /// id del mensaje (RTTQUIC.Id)
+    let id: Int64
+    /// RTT medido con reloj monotónico (microsegundos).
+    let rttMicros: Double
+    /// Time_server - Time_client (reloj de pared, solo informativo).
+    let delayMicros: Double
+    /// Marca de tiempo para mostrar (reloj de pared).
+    let timestampMicros: Double
+    /// Línea de registro.
+    let message: String
+}
+
+/// Cliente de ping. El motor de medición corre en este actor y no depende de la UI.
+/// El envío se dispara al estar lista la conexión; el RTT se calcula en la ruta de
+/// recepción con `CLOCK_MONOTONIC_RAW`. La UI consume `onSample` a su ritmo.
 @available(macOS 12, *)
 @available(iOS 15, *)
 actor QClient {
@@ -31,65 +48,60 @@ actor QClient {
     private let host: NWEndpoint.Host
     /// remote port
     private let port: NWEndpoint.Port
+    /// protocolo de transporte (QUIC, TCP o UDP)
+    private let qProtocol: QProtocol
 
-    /// Network connection using QUIC
+    /// Network connection
     private(set) var nwConnection: NWConnection?
-    ///networking queue
+    /// networking queue
     private let networkQueue: DispatchQueue?
-    /// kping internal state
-    let kpingState: KPingState
-    ///handleClientConnectionStateChanged, An external optional handle for GUI to notify change of state in the connection.
+    /// Framer de objetos JSON para streams (QUIC/TCP) y datagramas (UDP)
+    nonisolated let messageFramer = JSONMessageFramer()
+
+    /// Callback externo de cambio de estado (GUI).
     private var handleClientConnectionStateChanged: (@Sendable (NWConnection.State) -> Void)?
-    ///handleClientReceiveData, an external Handle optional for GUI interface to notify data received in the connection
-    private var handleClientReceiveData: (@Sendable (Data?,NWConnection.ContentContext?,Bool,NWError?) -> Void)?
-    ///Id iteration
-    private(set) var iteration:Int64 = 0
-    /// ClusterRunning (GUI)
-    //private var clusterRunning: ClusterK8S?
-    /// (GUI)
-    private var isGUI: Bool
-    
-    ///Initialize the network connection, creacte DispatchQ //id
-    //                var iteration: Int64 = 1ueue and nwConnection
-    init(host: String, port: UInt16)
-    {
+    /// Callback de muestras medidas.
+    private var onSample: (@Sendable (ClientSample) -> Void)?
+
+    /// Id de iteración/mensaje.
+    private(set) var iteration: Int64 = 1
+    /// Indica si lo usa la GUI (afecta solo al logging por consola).
+    private var isGUI = false
+
+    /// Intervalo entre envíos (ns). Se puede actualizar en caliente.
+    private var intervalNs = 1_000_000_000
+    /// Motor en marcha.
+    private var isRunning = false
+    /// Bucle de envío activo.
+    private var pinging = false
+    /// Bucle de envío.
+    private var sendTask: Task<Void, Never>?
+    /// id de mensaje → instante monotónico de envío.
+    private var sentAt: [Int64: UInt64] = [:]
+    /// Continuación para mantener `start()` vivo hasta parar/fallar.
+    private var finishContinuation: CheckedContinuation<Void, Never>?
+
+    // MARK: - Init
+
+    init(host: String, port: UInt16, protocol qProtocol: QProtocol = .quic) {
         self.host = NWEndpoint.Host(host)
         self.port = NWEndpoint.Port(rawValue: port)!
-        
-        //NetworkQueue
-        self.networkQueue = DispatchQueue(label: "uno.kayros.kping.server")
-        self.kpingState = KPingState()
+        self.qProtocol = qProtocol
+        self.networkQueue = DispatchQueue(label: "uno.kayros.kping.client")
         self.isGUI = false
     }
-    
-    //dummy init
-    init()
-    {
+
+    // dummy init
+    init() {
         self.host = NWEndpoint.Host("localhost")
         self.port = NWEndpoint.Port(rawValue: 0)!
-        self.kpingState = KPingState()
+        self.qProtocol = .quic
+        self.networkQueue = DispatchQueue(label: "uno.kayros.kping.client")
         self.isGUI = false
-       
-        //NetworkQueue
-        self.networkQueue = DispatchQueue(label: "uno.kayros.kping.server")
     }
-    
-    ///Initialize the network connection from GUI. Call it just after create the class.
-//    func setClusterRunning(clusterRunning: ClusterK8S)
-//    {
-//        self.clusterRunning = clusterRunning
-//        self.isGUI = true
-//    }
-    
-    func setFlagGUI(isGUI: Bool)
-    {
-        self.isGUI = isGUI
-    }
-    
-    /// Initialize class with string conataineing hosname and port  "hostname:port" throw error if ths string is mismatch.
-    init(addr: String) throws
-    {
-        //Split addr en hostname and port
+
+    /// Init desde "hostname:port".
+    init(addr: String, protocol qProtocol: QProtocol = .quic) throws {
         let addr_split = addr.split(separator: ":")
 
         if addr_split.count < 2 {
@@ -101,597 +113,329 @@ actor QClient {
         guard let port = UInt16(addr_split[1]) else {
             throw QError.invalidPort(error: "invalid port \(addr_split[1])")
         }
-        
-        self.init(host: hostname, port: port)
-    }
-  
-    
-    
-    /// CLIENTLOOP: Run the Q in client mode, start a continuos loop running till finish the connection. Use var loop to false to exit from the loop.
-    func start() async throws {
 
-        print("kping 'start' client loop")
-
-        //Parámetros de QUIC
-        let quicOptions = NWProtocolQUIC.Options(alpn: ["kayros.uno"])
-        quicOptions.direction = .bidirectional
-        quicOptions.idleTimeout = KPingState.CONNECTION_TIMEOUT
-        let securityProtocolOptions: sec_protocol_options_t = quicOptions
-            .securityProtocolOptions
-        sec_protocol_options_set_verify_block(
-            securityProtocolOptions,
-            {
-                (
-                    _: sec_protocol_metadata_t,
-                    _: sec_trust_t,
-                    complete: @escaping sec_protocol_verify_complete_t
-                ) in
-                complete(true)
-            },
-            networkQueue!
-        )
-        let quicParameter = NWParameters(quic: quicOptions)
-
-        //Network connection
-        nwConnection = NWConnection(
-            host: self.host,
-            port: self.port,
-            using: quicParameter
-        )
-
-        if (nwConnection == nil)
-        {
-            print("* Error creating NWConnection")
-            exit(-1)
-            
-        }
-        
-        //handle de cambio de estado
-        if let handleClientConnectionStateChanged {
-            nwConnection!.stateUpdateHandler = handleClientConnectionStateChanged
-        } else {
-            nwConnection!.stateUpdateHandler = { [weak self] state in
-                Task {
-                    await self?.clientCLIHandleConnectionStateChanged(to: state)
-                }
-            }
-        }
-
-        //Establecer la funcion de recepción
-        let receiveHandler = handleClientReceiveData ?? { [weak self] content, contentContext, isComplete, error in
-            Task {
-                await self?.clientCLIHandleReceiveData(content, contentContext, isComplete, error)
-            }
-        }
-        nwConnection!.receive(
-            minimumIncompleteLength: 10,
-            maximumLength: KPingState.MTU,
-            completion: receiveHandler
-        )
-              
-        //start Connection to remote server
-        nwConnection?.start(queue: networkQueue!)
-
-        //id
-        var iteration:Int64 = 1
-        
-        //Bucle
-        while await kpingState.clientLoop {
-            //Check network state
-            switch self.getConnectionState()
-            {
-            case .cancelled:
-                print("\( TimeNow()) cancelled connection")
-                break
-
-            case .setup:
-                print("\( TimeNow()) setup connection")
-
-            case .waiting(_):
-                print("\( TimeNow()) waiting connection, reconnecting")
-
-            case .preparing:
-                print("\( TimeNow()) preparing connection")
-
-            case .ready:
-
-                //Fill rtt and send
-                let rtt_data = RTTQUIC(
-                    Id: iteration,
-                    Time_client: Int(
-                        TimeNowDouble()
-                    ),
-                    Time_server: 0,
-                    Data: KPingState.mensaje_data!
-                )
-
-                let json_data: Data = try await MainActor.run {
-                    let encoder = JSONEncoder()
-                    encoder.dateEncodingStrategy = .millisecondsSince1970
-                    return try encoder.encode(rtt_data)
-                }
-                
-                //Send data to qping server
-                nwConnection?.send(content: json_data, completion: .contentProcessed({ error in
-                    if error != nil {
-                        print("Send error: " + error!.localizedDescription)
-                        
-                        //Para loop
-                        Task{ await self.kpingState.setClientLoop(false)}
-                    }
-                }
-                ))
-
-                iteration += 1
-
-            case .failed(_):
-                print("\( TimeNow()) connection failed")
-                break
-
-            @unknown default:
-                print("\( TimeNow()) connection failed, unknow state")
-            }
-           
-            if(isGUI)
-            {
-                //let uiState = UIState.shared
-                //Espera delaySend ms
-                try await Task.sleep(nanoseconds: UInt64(UIState.shared.clusterRunning.sendIntervalns))
-            }
-            else{
-                //Espera delaySend ms
-                try await Task.sleep(nanoseconds: KPingState.DELAY_1SEG_ns)
-            }
-        }
+        self.init(host: hostname, port: port, protocol: qProtocol)
     }
 
+    // MARK: - Configuración
 
-    /// Stop internal nwConnection
-    func stopConnection() {
-        self.nwConnection?.stateUpdateHandler = nil
-        self.nwConnection?.cancel()
-    }
-    
-    ///Return state of the internal nwConnection
-    func getConnectionState() -> NWConnection.State {
-        return nwConnection!.state
+    func setFlagGUI(isGUI: Bool) {
+        self.isGUI = isGUI
     }
 
-    ///Send data using internal nwConnection
-    func send(data: Data, completion: @escaping @Sendable (NWError?) -> Void)
-    {
-        //TODO: Check state
-        nwConnection?.send(
-            content: data,
-            completion: .contentProcessed(completion)
-        )
+    /// Actualiza el intervalo entre pings (ns). Se aplica en el siguiente ciclo.
+    func setInterval(_ ns: Int) {
+        intervalNs = max(ns, 1_000_000)
     }
 
-    /// Register  handler for data handler reception, call the handle when data received
-    func registerReceiveHandler(
-        minimumIncompleteLength: Int,
-        maximumLength: Int,
-        completion: @escaping @Sendable (_ content: Data?, _ contentContext: NWConnection.ContentContext?, _ isComplete: Bool, _ error: NWError?) -> Void)
-    {
-        self.nwConnection?.receive(
-            minimumIncompleteLength: minimumIncompleteLength,
-            maximumLength: maximumLength,
-            completion: completion
-        )
+    /// Callback de muestras. Debe ser rápido y no bloquear.
+    func setOnSample(_ handler: @escaping @Sendable (ClientSample) -> Void) {
+        onSample = handler
     }
-    
-    /// Set external handle for state changed
-    func SetClientHandleConnectionStateChanged(handleClientConnectionStateChanged: @escaping @Sendable (NWConnection.State) -> Void)
-    {
+
+    func SetClientHandleConnectionStateChanged(
+        handleClientConnectionStateChanged: @escaping @Sendable (NWConnection.State) -> Void
+    ) {
         self.handleClientConnectionStateChanged = handleClientConnectionStateChanged
     }
-    
-    /// Set external handle for receive data
-    func SetClientHandleClientReceiveData(handleClientReceiveData: @escaping @Sendable (Data?,NWConnection.ContentContext?,Bool,NWError?) -> Void)
-    {
-        self.handleClientReceiveData = handleClientReceiveData
-    }
 
-    
-    ///CLIENTE CLI: Handle estado conexion
-    func clientCLIHandleConnectionStateChanged(to state: NWConnection.State) {
-        switch state {
-        case .waiting(_):
-            //connectionFailed(error: error)
-            print("* Client connection state changed to WAITING state")
-        case .failed(let error):
-            print("* Client connection state changed to FAILED state" + error.localizedDescription)
-            
-            //Para loop
-            Task { await kpingState.setClientLoop(false) }
+    /// Construye los parámetros de red según el protocolo elegido.
+    private func makeParameters() -> NWParameters {
+        switch qProtocol {
+        case .quic:
+            let quicOptions = NWProtocolQUIC.Options(alpn: ["kayros.uno"])
+            quicOptions.direction = .bidirectional
+            quicOptions.idleTimeout = KPingState.CONNECTION_TIMEOUT
+            let securityProtocolOptions: sec_protocol_options_t =
+                quicOptions.securityProtocolOptions
+            sec_protocol_options_set_verify_block(
+                securityProtocolOptions,
+                {
+                    (
+                        _: sec_protocol_metadata_t,
+                        _: sec_trust_t,
+                        complete: @escaping sec_protocol_verify_complete_t
+                    ) in
+                    complete(true)
+                },
+                networkQueue!
+            )
+            return NWParameters(quic: quicOptions)
 
-        default:
-            break
+        case .tcp:
+            let tcpOptions = NWProtocolTCP.Options()
+            tcpOptions.noDelay = true
+            tcpOptions.connectionTimeout = 5
+            return NWParameters(tls: nil, tcp: tcpOptions)
+
+        case .udp:
+            return NWParameters(dtls: nil, udp: NWProtocolUDP.Options())
         }
     }
 
-    ///CLIENTE: Handle receive Data
-    func clientCLIHandleReceiveData(
-        _ content: Data?,
-        _ contentContext: NWConnection.ContentContext?,
-        _ isComplete: Bool?,
-        _ error: NWError?
-    ) {
+    // MARK: - Arranque / parada
 
-        //Procesar datos recibidos de la conexión
-        if let data = content, !data.isEmpty {
-            //TEST let message = String(data: data, encoding: .utf8)
-            // TEST print("<< \(message ?? "-")")  /*data: \(data as NSData)*/
-            // Swift.print("#",terminator: "")
-            //fflush(__stdoutp)
-            //self.send(data: data)
-          
-                do {
-                    
-                    let decoder = JSONDecoder()
-                    decoder.dateDecodingStrategy = .millisecondsSince1970
-                    let rtt_result = try decoder.decode(
-                        RTTQUIC.self,
-                        from: data
-                    )
-                    
-                    
-                    //rtt_result.Time_server = date_received
-                    //rtt_result.LenPayloadReaded = data.count
-                    //let data_string =  String(data: data, encoding: .utf8) ?? "null"
-                    //let rtt_time = Double(round( rtt_result.Time_server!.timeIntervalSince(rtt_result.Time_client!)*1000 )/1000)
-                    
-                    let delay =  rtt_result.Time_server - rtt_result.Time_client
-                    let rtt_time = TimeNowDouble() - Double(rtt_result.Time_client)
-                    
-                    //let rtt_time = Double( rtt_result.Time_server!.timeIntervalSince(rtt_result.Time_client!))
-                    
-                    // let time_send = rtt_result.Time_client
-                    // let time_received = rtt_result.Time_server
-                    
-                    /* Time_send=\(time_send) Time_receive=\(time_received) */
-                    let now = TimeNow()
-                    print("\(now) id=\(rtt_result.Id) Delay=\(delay)us RTT=\(rtt_time)us")
-                    //GUI?? SendData(timeReceive: uptime(), rtt: Double(rtt_time))
-                    
-                    
-                } catch {
-                    print("Unexpected error: \(error).")
-                }
+    /// Configura la conexión, arranca el motor y espera hasta parar o fallar.
+    func start() async throws {
+        guard !isRunning else { return }
+
+        isRunning = true
+        pinging = false
+        iteration = 1
+        sentAt.removeAll()
+        messageFramer.reset()
+
+        if !isGUI, onSample == nil {
+            onSample = { sample in
+                print(
+                    "\(TimeNow()) id=\(sample.id) Delay=\(Int(sample.delayMicros))us RTT=\(sample.rttMicros)us"
+                )
+            }
         }
 
-        //Conexión completada/finalizada
-        if let complete = isComplete, complete == true {
-            if error != nil {
-                print("connection ended: " + error!.localizedDescription)
+        print("kping 'start' client loop (\(qProtocol.label))")
+
+        let parameters = makeParameters()
+        let connection = NWConnection(host: host, port: port, using: parameters)
+        nwConnection = connection
+
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            Task { await self.handleState(state) }
+        }
+
+        armReceive(for: connection)
+        connection.start(queue: networkQueue!)
+
+        // La conexión puede estar lista antes de que llegue el callback.
+        if connection.state == .ready {
+            beginPinging()
+        }
+
+        await withCheckedContinuation { continuation in
+            if isRunning {
+                finishContinuation = continuation
             } else {
-                print("connection ended")
-            }
-
-            //Para loop
-            Task { await kpingState.setClientLoop(false) }
-            return
-        }
-
-        //Error en la conexion
-        if let error = error {
-            print("connection failed: " + error.localizedDescription)
-
-            //Para loop
-            Task { await kpingState.setClientLoop(false) }
-            return
-        }
-
-        //Registrar de nuevo el handler
-        //Establecer handle de recepción
-        let receiveHandler = handleClientReceiveData ?? { [weak self] content, contentContext, isComplete, error in
-            Task {
-                await self?.clientCLIHandleReceiveData(content, contentContext, isComplete, error)
+                continuation.resume()
             }
         }
-        nwConnection?.receive(
-            minimumIncompleteLength: 1,
-            maximumLength: KPingState.MTU,
-            completion: receiveHandler
-        )
     }
 
-    //////////////// GUI FUNCTIONS ///////////////////
-    
-    // MARK: stopQClient
-    /// Para cliente QPing
-//    @MainActor
-//    func stopQClientGUI() async
-//    {
-//        if let c = appData.qclient{
-//            await c.stopConnection()
-//        }
-//    }
+    /// Para el motor y la conexión.
+    func stopConnection() {
+        isRunning = false
+        onSample = nil
+        stopPinging()
+        nwConnection?.stateUpdateHandler = nil
+        nwConnection?.cancel()
+        nwConnection = nil
+        sentAt.removeAll()
+        finish()
+    }
 
-//    // MARK: runQClient
-//    /// Loop para espera de comando start y para ejecucion de qping en loop
-//    @MainActor
-//    func startQClientGUI(cluster: ClusterK8S)  async throws -> Void {
-//        
-//        //if appData ?? { print("QClientGUI: Error cluster not found.") ; return }
-////        let cluster = appData.clusterRunning  //Do all activity with the cluster running
-////        
-////        guard let cluster else { print("QClientGUI: Error cluster not found.") ; return }
-//        cluster.resetCounter()
-//        if cluster.clusterData.nodes[cluster.clusterData.nodeSelected] == "" {
-//            cluster.kpingDataString.append(
-//                RTTData(
-//                    string: "Error: No node address found.\n",
-//                    id: 0,
-//                    timeReceived: TimeNowDouble(),
-//                    delay: 0.0
-//                )
-//            )
-//            return
-//        }
-//
-//        cluster.kpingDataString.append(
-//            RTTData(
-//                string:
-//                    "Connection to: \(cluster.clusterData.nodes[cluster.clusterData.nodeSelected])",
-//                id: 0,
-//                timeReceived: TimeNowDouble(),
-//                delay: 0.0
-//            )
-//        )
-//
-//        let qclient = QClient(
-//            host: cluster.clusterData.nodes[cluster.clusterData.nodeSelected],
-//            port: cluster.clusterData.port)
-//        
-//        await qclient.SetClientHandleConnectionStateChanged(handleClientConnectionStateChanged: { state in
-//              Task { @MainActor in
-//                  self.clientGUIHandleConnectionStateChanged(to: state)
-//              }
-//          })
-//
-//          await qclient.SetClientHandleClientReceiveData(handleClientReceiveData: { content, contentContext, isComplete, error in
-//              Task { @MainActor in
-//                  self.clientGUIHandleReceiveData(content, contentContext, isComplete, error)
-//              }
-//          })
-//        
-//        // Set qping client
-//        // appData.qclient = qclient
-//        
-//        //Delay between sends and reset all states and counters
-//        //cluster.delayms = appData.sendIntervalns
-//       
-//        cluster.estadoCluster = "Running"
-//        cluster.startTime = uptime()
-//        //await appData.qclient!.kping!.setClientLoop(true)
-//        
-//        //Connect
-//        try await qclient.start()
-//        
-//        }
-//    
+    /// Estado de la conexión (nil si no hay).
+    func getConnectionState() -> NWConnection.State? {
+        nwConnection?.state
+    }
 
-    //MARK: clientGUIHandleConnectionStateChanged
-    /// CLIENTE GUI: Handle connections state changed
-    @MainActor
-    func clientGUIHandleConnectionStateChanged(to state: NWConnection.State)  -> Void  {
+    // MARK: - Estado de la conexión
+
+    private func handleState(_ state: NWConnection.State) {
+        if !isGUI {
+            switch state {
+            case .setup:
+                print("\(TimeNow()) setup connection")
+            case .preparing:
+                print("\(TimeNow()) preparing connection")
+            case .ready:
+                print("\(TimeNow()) ready connection")
+            case .waiting(let error):
+                print(
+                    "* Client connection state changed to WAITING state \(error.localizedDescription)"
+                )
+            case .failed(let error):
+                print(
+                    "* Client connection state changed to FAILED state \(error.localizedDescription)"
+                )
+            case .cancelled:
+                print("\(TimeNow()) cancelled connection")
+            @unknown default:
+                break
+            }
+        }
+
+        handleClientConnectionStateChanged?(state)
+
         switch state {
-        case .waiting(_):
-            printGUI("\(TimeNow()) * connection state changed to WAITING state")
-        case .failed(let error):
-            printGUI("\(TimeNow()) * connection state changed to FAILED state")
-            clientGUIConnectionFailed(error: error)
         case .ready:
-            printGUI("\(TimeNow()) * connection state changed to READY state")
-        case .setup:
-            printGUI("\(TimeNow()) * connection state changed to SETUP state")
-        case .preparing:
-            printGUI("\(TimeNow()) * connection state changed to PREPARING state")
+            beginPinging()
+        case .failed, .cancelled:
+            stopPinging()
+            finish()
         default:
             break
         }
     }
 
-    //MARK: clientGUIHandleReceiveData
-    ///CLIENTE GUI: Handle receive Data
-    @MainActor
-    func clientGUIHandleReceiveData(
-        _ content: Data?,
-        _ contentContext: NWConnection.ContentContext?,
-        _ isComplete: Bool,
-        _ error: NWError?
-    )  -> Void {
+    // MARK: - Bucle de envío
 
-        let nowDouble =  TimeNowDouble()
-        let uiState = UIState.shared
-                
-        //    guard let kpingAppData = kpingAppData else {  print("\(TimeNow())clientGUIHandleReceiveData: Error no kpingAppData"); return }
-        //
-        let cluster = uiState.clusterRunning
-        
-        if cluster.id == ClusterK8S.idINVALID {
-            print(
-                "\(TimeNow())clientGUIHandleReceiveData: Error no cluster running"
-            ); return
+    /// Envía el primer ping de inmediato y luego al intervalo configurado.
+    private func beginPinging() {
+        guard isRunning, !pinging else { return }
+
+        pinging = true
+        sendPing()
+
+        sendTask = Task {
+            while !Task.isCancelled, isRunning, pinging {
+                do {
+                    try await Task.sleep(
+                        nanoseconds: UInt64(max(intervalNs, 1_000_000))
+                    )
+                } catch {
+                    break
+                }
+
+                guard !Task.isCancelled, isRunning, pinging else { break }
+                sendPing()
+            }
+        }
+    }
+
+    private func stopPinging() {
+        pinging = false
+        sendTask?.cancel()
+        sendTask = nil
+    }
+
+    private func sendPing() {
+        guard isRunning, pinging, let connection = nwConnection else { return }
+
+        let message = RTTQUIC(
+            Id: iteration,
+            Time_client: Int(TimeNowDouble()),
+            Time_server: 0,
+            Data: KPingState.mensaje_data!
+        )
+
+        do {
+            // Codificación en el actor, sin MainActor.
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .millisecondsSince1970
+            let data = try encoder.encode(message)
+
+            let sendId = message.Id
+            let monotonic = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+            sentAt[sendId] = monotonic
+            iteration += 1
+            purgeStaleSent(now: monotonic)
+
+            connection.send(
+                content: data,
+                completion: .contentProcessed { [weak self] error in
+                    guard let error else { return }
+                    Task { await self?.handleSendError(error) }
+                }
+            )
+        } catch {
+            handleSendError(error)
+        }
+    }
+
+    private func handleSendError(_ error: Error) {
+        print("Send error: \(error.localizedDescription)")
+        stopPinging()
+        nwConnection?.cancel()
+        finish()
+    }
+
+    private func purgeStaleSent(now: UInt64) {
+        let expired = sentAt
+            .filter { now &- $0.value > 5_000_000_000 }
+            .map(\.key)
+        for key in expired {
+            sentAt.removeValue(forKey: key)
+        }
+    }
+
+    // MARK: - Recepción
+
+    /// Arma la recepción; se re-arma inmediatamente en la cola de red, sin MainActor.
+    private func armReceive(for connection: NWConnection) {
+        let isDatagram = qProtocol.isDatagram
+        let minimum = isDatagram ? 0 : 1
+
+        func arm() {
+            connection.receive(
+                minimumIncompleteLength: minimum,
+                maximumLength: KPingState.MTU
+            ) { [weak self] content, _, isComplete, error in
+                guard let self else { return }
+
+                if let content, !content.isEmpty {
+                    Task { await self.handleReceived(content) }
+                }
+
+                if error != nil || (isComplete && !isDatagram) {
+                    Task { await self.handleReceiveEnd(error) }
+                    return
+                }
+
+                arm()
+            }
         }
 
-        
-        //Procesar datos recibidos de la conexión
-        if let data = content, !data.isEmpty {
+        arm()
+    }
+
+    private func handleReceived(_ data: Data) {
+        guard isRunning else { return }
+
+        for message in messageFramer.append(data) {
             do {
                 let decoder = JSONDecoder()
                 decoder.dateDecodingStrategy = .millisecondsSince1970
-                let rtt_result = try decoder.decode(
-                    RTTQUIC.self,
-                    from: data
+                let rttResult = try decoder.decode(RTTQUIC.self, from: message)
+
+                let nowMonotonic = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+                guard let sent = sentAt.removeValue(forKey: rttResult.Id) else {
+                    continue
+                }
+
+                let rttMicros = Double(nowMonotonic &- sent) / 1000.0
+                let delayMicros = Double(
+                    rttResult.Time_server - rttResult.Time_client
                 )
-                
-                // let rtt_time = Double (rtt_result.Time_server - rtt_result.Time_client)
-                let rtt_time = TimeNowDouble() - Double(rtt_result.Time_client)
-                let delay = Double(rtt_result.Time_server - rtt_result.Time_client)
-                let now = TimeNow()
-                
-                //Visualizar el rtt como texto en la GUI
-                //printGUI("\(now) id=\(rtt_result.Id)  RTT=\(rtt_time)us")
-                printGUI(/*id: rtt_result.Id, */timeReceived: nowDouble, delay: delay, rtt: rtt_time, cadena: "\(now) id=\(rtt_result.Id) delay=\(delay)us RTT=\(rtt_time)us")
-                //printDEBUG("\(now) id=\(rtt_result.Id)  RTT=\(rtt_time)us")
-                
-                //Visualizar el rtt actual
-                cluster.actualRTTns = rtt_time
-                
-                //Visualizar el rtt
-                cluster.actualRTTns = rtt_time
-                if rtt_time > cluster.maxRTTns { cluster.maxRTTns = rtt_time }
-                if rtt_time < cluster.minRTTns || cluster.minRTTns == 0 { cluster.minRTTns = rtt_time }
-               
-                //Media rtt
-                let nuevaCantidadNumeros = Double (cluster.kpingDataChart.count + 1)
-                cluster.medRTTns = cluster.medRTTns == 0 ? rtt_time :
-                ((cluster.medRTTns * Double(cluster.kpingDataChart.count)) + rtt_time) / nuevaCantidadNumeros
-                
-                //Actualizar datos del chart
-                cluster.kpingDataChart.append(
-                     RTTData(
-                         string: "",
-//                         id: rtt_result.Id,
-                         timeReceived: nowDouble,
-                         delay: delay,
-                         rtt: rtt_time
-                     )
-                 )
-                 
+                let sample = ClientSample(
+                    id: rttResult.Id,
+                    rttMicros: rttMicros,
+                    delayMicros: delayMicros,
+                    timestampMicros: TimeNowDouble(),
+                    message:
+                        "\(TimeNow()) id=\(rttResult.Id) delay=\(Int(delayMicros))us RTT=\(rttMicros)us"
+                )
+                onSample?(sample)
             } catch {
-                printGUI("Unexpected error: \(error).")
+                print("Unexpected error: \(error).")
             }
         }
-
-        //Conexión completada/finalizada
-        if isComplete {
-            clientGUIConnectionEnded(error: error)
-            return
-        }
-
-        //Error en la conexion
-        if let error = error {
-            clientGUIConnectionFailed(error: error)
-            return
-        }
-
-        //Registrar de nuevo el handler
-        //Establecer handle de recepción
-        Task { await self.registerReceiveHandler(
-            minimumIncompleteLength: 1,
-            maximumLength: KPingState.MTU,
-            completion:
-                {
-                    (content, contentContext, isComplete , error) in
-                    Task { @MainActor in
-                        self.clientGUIHandleReceiveData(content, contentContext, isComplete , error)
-                    }
-                }
-            )
-        }
     }
 
-
-    ///GENERAL:  function to print  to GUI
-    @MainActor
-    func printGUI(_ cadena: String) {
-       
-        let uiState = UIState.shared
-        
-        Task {
-           
-            if uiState.clusterRunning.id == ClusterK8S.idINVALID  {  print("PrintGUI: Error no cluster running"); return }
-
-            uiState.clusterRunning.kpingDataString.append(
-            RTTData(
-                string: cadena,
-//                id: 0,
-                timeReceived: TimeNowDouble(),
-                delay: 0.0,
-                rtt: 0.0
-            )
-        )
-        await kpingState.incPrintId()
-        //Update timestamp for GUI
-        // await kpingAppData.qclient?.kping!.kpingAppData?.setTimeStamp(timestamp: TimeNow())
-            
-        }
-    }
-    
-    
-    ///GENERAL:  function to print  to GUI
-    @MainActor
-    func printGUI(/*id: Int64,*/ timeReceived: Double, delay:Double, rtt: Double, cadena: String) {
-       
-        let uiState = UIState.shared
-        
-        Task {
-           
-            if uiState.clusterRunning.id == ClusterK8S.idINVALID  {  print("PrintGUI: Error no cluster running"); return }
-
-            uiState.clusterRunning.kpingDataString.append(
-            RTTData(
-                string: cadena,
-//                id: id,
-                timeReceived: timeReceived,
-                delay: delay,
-                rtt: rtt
-            )
-        )
-        await kpingState.incPrintId()
-        //Update timestamp for GUI
-        // await kpingAppData.qclient?.kping!.kpingAppData?.setTimeStamp(timestamp: TimeNow())
-            
-        }
-    }
-
-
-    /// CLIENT: Connection failed callback
-    @MainActor
-    func clientGUIConnectionFailed(error: Error) {
-        //let uiState = UIState.shared
-        printGUI("connection failed: " + error.localizedDescription)
-
-        //Para loop
-        Task {
-            await kpingState.setClientLoop(false)
-        }
-    }
-
-    /// CLIENT: Connection ended callback
-    @MainActor
-    func clientGUIConnectionEnded(error: Error?) {
-      
-        if error != nil {
-            printGUI("connection ended: " + error!.localizedDescription)
+    private func handleReceiveEnd(_ error: NWError?) {
+        if let error {
+            print("connection ended: \(error.localizedDescription)")
         } else {
-            printGUI("connection ended")
+            print("connection ended")
         }
 
-        //Para loop
-        Task {
-            await kpingState.setClientLoop(false)
-        }
+        stopPinging()
+        finish()
     }
 
-
-//    /// CLIENT: Send  callback.
-//    @MainActor
-//    func clientGUISendCompleted(error: Error?) {
-//      
-//        if error != nil {
-//            printGUI("Send error: " + error!.localizedDescription)
-//            
-//            //Para loop
-//            Task {
-//                await kpingState.setClientLoop(false)
-//            }
-//        }
-//    }
-    
+    /// Despierta a `start()` cuando el motor termina.
+    private func finish() {
+        isRunning = false
+        finishContinuation?.resume()
+        finishContinuation = nil
+    }
 }
-
-

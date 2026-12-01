@@ -34,23 +34,45 @@ do {
     let firstArgument = CommandLine.arguments[1]
     switch (firstArgument) {
     case "server":  //Server mode
-        
-        if CommandLine.arguments.count > 2 {
-            let qserver: () = try await QServer(port: UInt16(CommandLine.arguments[2])!).start()
+        let port: UInt16
+        if CommandLine.arguments.count > 2,
+           let parsedPort = UInt16(CommandLine.arguments[2]) {
+            port = parsedPort
         } else {
-            let qserver: () = try await QServer(port: UInt16(String(KPingState.portDefault))!).start()
+            port = UInt16(String(KPingState.portDefault))!
         }
-            
+
+        let proto: QProtocol
+        if CommandLine.arguments.count > 3,
+           let parsedProto = QProtocol(rawValue: CommandLine.arguments[3]) {
+            proto = parsedProto
+        } else {
+            proto = .quic
+        }
+
+        let qserver: () = try await QServer(port: port, protocol: proto).start()
+
+    case "quic", "tcp", "udp":  //Client mode with explicit protocol
+        guard CommandLine.arguments.count > 2 else {
+            uso()
+            break
+        }
+        let proto = QProtocol(rawValue: firstArgument) ?? .quic
+        let qclient: () = try await QClient(
+            addr: CommandLine.arguments[2],
+            protocol: proto
+        ).start()
+
     case "help", "-h":  //Help
         help()
-            
+
     default:
         if CommandLine.arguments.count > 1 {
             let qclient: () = try await QClient(addr: CommandLine.arguments[1]).start()
         } else {
             uso()
         }
-            
+
     }
 } catch QError.invalidAddress(let error) {
     print("**ERROR** >> \(error). Please enter a valid address.\n\n")
@@ -68,8 +90,9 @@ do {
 
 /// Uso
 func uso() {
-    print("Use: kping <ipaddress:port>")
-    print("Use: kping server <port>")
+    print("Use: kping <ipaddress:port>            (QUIC)")
+    print("Use: kping [quic|tcp|udp] <ipaddress:port>")
+    print("Use: kping server <port> [quic|tcp|udp]")
     print("Use: kping help | -h")
 }
 
@@ -77,17 +100,19 @@ func uso() {
 func help() {
 
     print(
-        "kping is a test program written in go and swift to verify the functionality and RTT delay of the QUIC Protocol"
+        "kping is a test program to verify the functionality and RTT delay of QUIC, TCP and UDP"
     )
     print("")
-    print("Use: kping <ipaddress:port>")
+    print("Use: kping <ipaddress:port>            (QUIC)")
     print(
-        "kping as a ping QUIC client. It requeries a kping Server to ping for, the client use the replies from the server to measure RTT time"
+        "kping as a ping client. It requires a kping Server to ping for; the client uses the replies from the server to measure RTT time"
     )
+    print("Use: kping [quic|tcp|udp] <ipaddress:port>")
+    print("Selects the transport protocol explicitly.")
     print("")
-    print("Use: kping server <port>")
+    print("Use: kping server <port> [quic|tcp|udp]")
     print(
-        "kping as a ping QUIC Server. kping act as a server listening for querys from the clients answering with a time mark to measure on the client the RTT "
+        "kping as a ping Server. It listens for queries from clients and answers with a time mark to measure RTT on the client."
     )
     print("")
     print("Use: kping help | -h")

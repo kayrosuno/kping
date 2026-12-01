@@ -42,7 +42,7 @@ actor KPingState {
     static let Program = "kping"
     /// Nombre del programa
     //Version
-    static let Version = "0.3.4"
+    static let Version = "0.3.5"
     /// Version actual
     /// Longitud en bytes maximo del mensaje
     static let maxMessage = 2024

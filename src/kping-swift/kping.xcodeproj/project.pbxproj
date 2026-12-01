@@ -55,9 +55,11 @@
 		A96822352EF775630046E34D /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				JSONMessageFramer.swift,
 				KPingState.swift,
 				QClient.swift,
 				QError.swift,
+				QProtocol.swift,
 				QServer.swift,
 				QServerClientConnection.swift,
 				RTTQUIC.swift,
@@ -70,6 +72,8 @@
 			membershipExceptions = (
 				ClusterK8S.swift,
 				ClusterK8SData.swift,
+				ClientProtocol.swift,
+				ICMPPinger.swift,
 				RTTData.swift,
 				UIState.swift,
 				Utils.swift,
@@ -309,6 +313,7 @@
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "kping sends ICMP echo requests to hosts you specify, including devices on your local network.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -365,6 +370,7 @@
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "kping sends ICMP echo requests to hosts you specify, including devices on your local network.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;

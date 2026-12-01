@@ -24,70 +24,138 @@ import Network
 /// Conexion al server. Lee los datos enviado por qping en modo cliente. (QClient)
 @available(macOS 10.14, *)
 actor QServerClientConnection {
-    
+
     /// QServer padre asociado esta conexión
-    private let qserver: QServer
+    nonisolated private let qserver: QServer
     /// id interno de conexión
-    let id: UUID
+    nonisolated let id: UUID
+    /// endpoint remoto del cliente, para mostrar en la GUI
+    nonisolated let endpoint: String
     /// NWConnection encapsulada
-    private let nwConnection: NWConnection
-    /// RTT struct
-    //private var rtt: RTTQUIC! = RTTQUIC()
+    nonisolated private let nwConnection: NWConnection
+    /// Cola serial donde corre la conexión
+    nonisolated private let networkQueue: DispatchQueue
+    /// Protocolo del listener (QUIC/TCP/UDP)
+    nonisolated private let qProtocol: QProtocol
+    /// Framer de mensajes JSON del stream/datagramas
+    private let framer = JSONMessageFramer()
     /// JSONDecoder
     private let decoder = JSONDecoder()
     /// JSONEncoder
     private let encoder = JSONEncoder()
-    
+
     ///Init desde NWListener
-    init(qserver: QServer, id: UUID, nwConnection: NWConnection) {
+    init(
+        qserver: QServer,
+        id: UUID,
+        nwConnection: NWConnection,
+        queue: DispatchQueue,
+        protocol qProtocol: QProtocol
+    ) {
            self.nwConnection = nwConnection
            self.id = id
-        
+           self.endpoint = String(describing: nwConnection.endpoint)
+           self.networkQueue = queue
+           self.qProtocol = qProtocol
+
            self.qserver = qserver
-           printDEBUG("\(TimeNow()) New client connection created \(id)")
        }
-    
-    ///Iniciar aceptacion de conexiones
-    func start(){
-        //handle de cambio de estado
-        nwConnection.stateUpdateHandler = { [id,nwConnection,qserver] state in
-            switch state {
-            case .waiting(let error):
-                print("\(TimeNow()) client connection \(id) waiting "+error.localizedDescription)
-                Task { await qserver.removeClientConnection(id: id) }
-            case .ready:
-                print("\(TimeNow()) client connection \(id) ready")
-            case .failed(let error):
-                print("\(TimeNow()) client connection \(id) did fail, error: \(error)")
-                nwConnection.stateUpdateHandler = nil
-                nwConnection.forceCancel()
-                Task { await qserver.removeClientConnection(id: id) }
-            default:
-                break
+
+    ///Iniciar aceptacion de conexiones. Se invoca directamente desde la cola
+    ///del listener para que la conexión arranque de inmediato.
+    nonisolated func start(queue: DispatchQueue) {
+        nwConnection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            Task { await self.handleState(state) }
+        }
+
+        //Arrancar la conexión y registrar la recepción
+        nwConnection.start(queue: queue)
+        registerReceive()
+    }
+
+    /// Procesa un cambio de estado de la conexión (actor-isolated).
+    private func handleState(_ state: NWConnection.State) {
+        switch state {
+        case .waiting(let error):
+            Task {
+                await qserver.logMessage(
+                    "\(TimeNow()) client connection \(id) (\(endpoint)) waiting: \(error.localizedDescription)"
+                )
+                await qserver.removeClientConnection(id: id)
+            }
+        case .ready:
+            Task {
+                await qserver.logMessage(
+                    "\(TimeNow()) client connection \(id) (\(endpoint)) ready"
+                )
+            }
+        case .failed(let error):
+            nwConnection.stateUpdateHandler = nil
+            nwConnection.forceCancel()
+            Task {
+                await qserver.logMessage(
+                    "\(TimeNow()) client connection \(id) (\(endpoint)) did fail: \(error)"
+                )
+                await qserver.removeClientConnection(id: id)
+            }
+        case .setup:
+            Task {
+                await qserver.logMessage(
+                    "\(TimeNow()) client connection \(id) (\(endpoint)) setup"
+                )
+            }
+        case .preparing:
+            Task {
+                await qserver.logMessage(
+                    "\(TimeNow()) client connection \(id) (\(endpoint)) preparing"
+                )
+            }
+        case .cancelled:
+            Task {
+                await qserver.logMessage(
+                    "\(TimeNow()) client connection \(id) (\(endpoint)) cancelled"
+                )
+            }
+        default:
+            break
+        }
+    }
+
+    /// Registra el handler de recepción. Se re-registra tras cada mensaje.
+    nonisolated private func registerReceive() {
+        nwConnection.receive(
+            minimumIncompleteLength: qProtocol.isDatagram ? 0 : 1,
+            maximumLength: KPingState.MTU
+        ) { [weak self] content, contentContext, isComplete, error in
+            guard let self else { return }
+            Task {
+                await self.handleReceiveData(
+                    content, contentContext, isComplete, error
+                )
             }
         }
-        
-        //Establecer handle de recepción
-        nwConnection.receive(minimumIncompleteLength: 1,
-                             maximumLength: KPingState.MTU,completion: handleReceiveData )
-        
-        //Iniciar cola de recepción
-        nwConnection.start(queue: .main)
     }
-    
-    
-    
+
+    /// Parar y cancelar la conexión.
+    func stop() {
+        nwConnection.stateUpdateHandler = nil
+        nwConnection.forceCancel()
+    }
+
     ///Send data
     func send(data: Data) {
-        self.nwConnection.send(content: data, completion: .contentProcessed( { error in
+        self.nwConnection.send(content: data, completion: .contentProcessed( { [id, qserver, endpoint] error in
             if let error = error {
-                // closeClientConnection(error: error)
-                print("\(TimeNow()) Send error \(error)")
+                Task {
+                    await qserver.logMessage(
+                        "\(TimeNow()) Send error to \(id) (\(endpoint)): \(error)"
+                    )
+                }
             }
-            //print("connection \(self.id) did send, data: \(data as NSData)")
         }))
     }
-    
+
 
     //Handle receive data
     func handleReceiveData(_ content: Data?, _ contentContext: NWConnection.ContentContext?, _ isComplete: Bool, _ error: NWError?)
@@ -95,49 +163,75 @@ actor QServerClientConnection {
 
         //Procesar datos recibidos de la conexión
         if let data = content, !data.isEmpty {
-            do
-            {
-                let date_received = Date()
+            for message in framer.append(data) {
+                do {
+                    let date_received = Date()
 
-                decoder.dateDecodingStrategy = .millisecondsSince1970
-                var rtt_result = try decoder.decode(RTTQUIC.self, from: data)
+                    decoder.dateDecodingStrategy = .millisecondsSince1970
+                    var rtt_result = try decoder.decode(RTTQUIC.self, from: message)
 
-                rtt_result.Time_server = Int (
-                    date_received.timeIntervalSince1970 * 1000 * 1000
-                )
-                rtt_result.LenPayloadReaded = data.count
- 
-                // Send reply
-                encoder.dateEncodingStrategy = .millisecondsSince1970
-                let reply_data = try encoder.encode(rtt_result)
-                self.send(data: reply_data)
-      
-            } catch {
-                print(
-                    "\(TimeNow()) handleClientConnectionReceiveData Unexpected error: \(error)."
-                )
+                    rtt_result.Time_server = Int(
+                        date_received.timeIntervalSince1970 * 1000 * 1000
+                    )
+                    rtt_result.LenPayloadReaded = message.count
+
+                    // Send reply
+                    encoder.dateEncodingStrategy = .millisecondsSince1970
+                    let reply_data = try encoder.encode(rtt_result)
+                    self.send(data: reply_data)
+
+                    // Notificar a la GUI
+                    let clientID = self.id
+                    let clientEndpoint = self.endpoint
+                    let received = rtt_result
+                    Task {
+                        await qserver.pingReceived(
+                            clientID: clientID,
+                            endpoint: clientEndpoint,
+                            rtt: received
+                        )
+                    }
+
+                } catch {
+                    let clientID = self.id
+                    let clientEndpoint = self.endpoint
+                    Task {
+                        await qserver.logMessage(
+                            "\(TimeNow()) client connection \(clientID) (\(clientEndpoint)) decode error: \(error)."
+                        )
+                    }
+                }
             }
         }
 
-        //Conexión completada/finalizada
-        if isComplete {
-            //self.connectionEnded()
-            print("\(TimeNow()) client connection \(self.id) completed")
+        //Conexión completada/finalizada (en UDP cada datagrama es "complete")
+        if isComplete && !qProtocol.isDatagram {
+            let clientID = self.id
+            let clientEndpoint = self.endpoint
+            Task {
+                await qserver.logMessage(
+                    "\(TimeNow()) client connection \(clientID) (\(clientEndpoint)) completed"
+                )
+                await qserver.removeClientConnection(id: clientID)
+            }
             return;
         }
 
         //Error en la conexion
         if let error = error {
-            print(
-                "\(TimeNow()) client connection \(id) did end "+error.localizedDescription
-            )
+            let clientID = self.id
+            let clientEndpoint = self.endpoint
+            Task {
+                await qserver.logMessage(
+                    "\(TimeNow()) client connection \(clientID) (\(clientEndpoint)) did end: \(error.localizedDescription)"
+                )
+                await qserver.removeClientConnection(id: clientID)
+            }
             return; //Salimos
         }
 
-
-
         //Registrar de nuevo el handler de recepcion para nuevos datos
-        nwConnection.receive(minimumIncompleteLength: 1, maximumLength: 65536, completion:  handleReceiveData)
-                        
+        registerReceive()
+
     }
 }
