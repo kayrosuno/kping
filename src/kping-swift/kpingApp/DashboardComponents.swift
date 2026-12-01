@@ -126,7 +126,6 @@ struct RTTGaugeView: View {
 
 struct RTTChartView: View {
     let points: [RTTData]
-    let medianMs: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let windowSize = 80
@@ -136,32 +135,56 @@ struct RTTChartView: View {
         Array(points.suffix(Self.windowSize).reversed())
     }
 
+    private var visibleRTTMs: [Double] {
+        visible.map { $0.rtt / 1000 }
+    }
+
+    private var visibleMeanMs: Double {
+        let values = visibleRTTMs
+        guard !values.isEmpty else { return 0 }
+        return values.reduce(0, +) / Double(values.count)
+    }
+
+    private var yDomain: ClosedRange<Double> {
+        let values = visibleRTTMs
+        guard let minValue = values.min(), let maxValue = values.max() else {
+            return 0...1
+        }
+
+        let span = max(maxValue - minValue, 0.1)
+        let padding = max(span * 0.15, 0.05)
+        let lower = max(0, minValue - padding)
+        let upper = max(maxValue + padding, lower + 0.1)
+        return lower...upper
+    }
+
     var body: some View {
         Chart {
             ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
                 AreaMark(
                     x: .value("Ping", index),
-                    y: .value("ms", item.delay / 1000)
+                    y: .value("ms", item.rtt / 1000)
                 )
                 .foregroundStyle(DashGradient.area)
                 .interpolationMethod(.catmullRom)
 
                 LineMark(
                     x: .value("Ping", index),
-                    y: .value("ms", item.delay / 1000)
+                    y: .value("ms", item.rtt / 1000)
                 )
                 .foregroundStyle(DashGradient.accentHorizontal)
                 .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .interpolationMethod(.catmullRom)
             }
 
-            if medianMs > 0 {
-                RuleMark(y: .value("Median", medianMs))
+            if visibleMeanMs > 0 {
+                RuleMark(y: .value("Mean", visibleMeanMs))
                     .foregroundStyle(.white.opacity(0.22))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
             }
         }
         .chartXScale(domain: 0...(Self.windowSize - 1))
+        .chartYScale(domain: yDomain)
         .chartXAxis(.hidden)
         .chartYAxis {
             AxisMarks(position: .leading) { _ in

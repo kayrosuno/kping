@@ -32,6 +32,7 @@ struct ClientPanelView: View {
     private var medMs: Double { uiState.clusterRunning.medRTTns / 1000 }
     private var maxMs: Double { uiState.clusterRunning.maxRTTns / 1000 }
     private var pointCount: Int { uiState.clusterRunning.kpingDataChart.count }
+    private var totalPings: Int64 { uiState.clusterRunning.totalSamples }
 
     private var lastMs: Double { uiState.clusterRunning.actualRTTns / 1000 }
     private var hasLast: Bool {
@@ -362,7 +363,7 @@ struct ClientPanelView: View {
             StatTile(
                 icon: "paperplane.fill",
                 title: "Pings",
-                value: "\(pointCount)",
+                value: "\(totalPings)",
                 tint: .dashMint
             )
         }
@@ -393,8 +394,7 @@ struct ClientPanelView: View {
                 .frame(height: 190)
             } else {
                 RTTChartView(
-                    points: uiState.clusterRunning.kpingDataChart,
-                    medianMs: medMs
+                    points: uiState.clusterRunning.kpingDataChart
                 )
             }
         }
