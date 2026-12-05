@@ -32,6 +32,9 @@ struct RootView: View {
             }
             .sheet(isPresented: $uiState.showAboutView) { AboutView() }
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    ModeTabBar()
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     AppearanceButton()
                     Button(
@@ -53,6 +56,9 @@ struct RootView: View {
             }
             .sheet(isPresented: $uiState.showAboutView) { AboutView() }
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    ModeTabBar()
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     AppearanceButton()
                     Button(

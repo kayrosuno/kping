@@ -39,9 +39,8 @@ enum AppMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// Apariencia visual de la app.
+/// Apariencia visual de la app: solo claro u oscuro.
 enum AppAppearance: String, CaseIterable, Identifiable {
-    case automatic
     case light
     case dark
 
@@ -49,33 +48,29 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .automatic: return "Automatic"
         case .light: return "Light"
         case .dark: return "Dark"
         }
     }
 
+    /// Icono del modo al que se cambiará al pulsar el control.
     var symbolName: String {
         switch self {
-        case .automatic: return "circle.lefthalf.filled"
-        case .light: return "sun.max.fill"
-        case .dark: return "moon.fill"
+        case .light: return "moon.fill"
+        case .dark: return "sun.max.fill"
         }
     }
 
     /// Siguiente apariencia al pulsar el control de la barra de título.
     var next: AppAppearance {
         switch self {
-        case .automatic: return .light
         case .light: return .dark
-        case .dark: return .automatic
+        case .dark: return .light
         }
     }
 
-    /// `nil` en automático para que mande la apariencia del sistema.
-    var preferredColorScheme: ColorScheme? {
+    var preferredColorScheme: ColorScheme {
         switch self {
-        case .automatic: return nil
         case .light: return .light
         case .dark: return .dark
         }
@@ -132,8 +127,8 @@ class UIState{
     /// Modo actual: cliente o servidor.
     var mode: AppMode = .client
 
-    /// Apariencia visual: automática, clara u oscura.
-    var appearance: AppAppearance = .automatic
+    /// Apariencia visual: clara u oscura.
+    var appearance: AppAppearance = .dark
 
     /// IP o hostname del equipo al que conectar. Editable en el panel cliente.
     var host: String = ""
@@ -195,6 +190,8 @@ class UIState{
     private static let clientPortKey = "clientPort"
     private static let serverPortKey = "serverPort"
     private static let clientIntervalKey = "clientIntervalns"
+    /// Intervalo mínimo ofrecido por la UI (100 ms).
+    private static let minimumClientIntervalNs = 100_000_000
     private static let clientProtocolKey = "clientProtocol"
     private static let serverProtocolKey = "serverProtocol"
     private static let recentHostsKey = "recentHosts"
@@ -217,7 +214,8 @@ class UIState{
         serverPort = savedServerPort > 0 ? UInt16(clamping: savedServerPort) : fallbackPort
 
         let savedInterval = defaults.integer(forKey: Self.clientIntervalKey)
-        clientIntervalns = savedInterval > 0 ? savedInterval : 1000 * 1000 * 1000
+        let restoredInterval = savedInterval > 0 ? savedInterval : 1000 * 1000 * 1000
+        clientIntervalns = max(restoredInterval, Self.minimumClientIntervalNs)
 
         if let raw = defaults.string(forKey: Self.clientProtocolKey),
            let savedProtocol = ClientProtocol(rawValue: raw) {

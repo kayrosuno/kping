@@ -297,7 +297,7 @@ struct CardTitle: View {
 
 // MARK: - Control de apariencia
 
-/// Botón único con efecto liquid glass que recorre Automatic, Light y Dark.
+/// Botón único con efecto liquid glass que alterna entre Light y Dark.
 struct AppearanceButton: View {
     @Environment(UIState.self) private var uiState
 
@@ -315,8 +315,8 @@ struct AppearanceButton: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Circle())
-        .help("Appearance: \(uiState.appearance.label) — click for \(uiState.appearance.next.label)")
-        .accessibilityLabel("Appearance")
+        .help("Switch to \(uiState.appearance.next.label)")
+        .accessibilityLabel("Switch to \(uiState.appearance.next.label)")
         .accessibilityValue(uiState.appearance.label)
         .sensoryFeedback(.selection, trigger: uiState.appearance)
     }

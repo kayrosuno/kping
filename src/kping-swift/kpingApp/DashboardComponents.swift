@@ -71,7 +71,8 @@ struct StatTile: View {
 struct RTTGaugeView: View {
     let valueMs: Double
     let maxMs: Double
-    let isRunning: Bool
+    /// Muestra el valor también con el cliente detenido si hay datos.
+    let showsValue: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -82,7 +83,7 @@ struct RTTGaugeView: View {
                 .stroke(.dashTrack, lineWidth: 14)
 
             Circle()
-                .trim(from: 0, to: isRunning ? max(fraction, 0.004) : 0)
+                .trim(from: 0, to: showsValue ? max(fraction, 0.004) : 0)
                 .stroke(
                     DashGradient.rttRing,
                     style: StrokeStyle(lineWidth: 14, lineCap: .round)
@@ -92,7 +93,7 @@ struct RTTGaugeView: View {
                 .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: valueMs)
 
             VStack(spacing: 2) {
-                Text(isRunning && valueMs > 0 ? valueMs.fractionDigitsRounded(to: 1) : "—")
+                Text(showsValue && valueMs > 0 ? valueMs.fractionDigitsRounded(to: 1) : "—")
                     .font(.system(size: 42, weight: .bold, design: .rounded))
                     .foregroundStyle(.dashTextPrimary)
                     .contentTransition(.numericText())
@@ -103,7 +104,7 @@ struct RTTGaugeView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.dashTextTertiary)
 
-                if isRunning {
+                if showsValue {
                     Text("AVG")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(DashGradient.accent)
@@ -115,7 +116,7 @@ struct RTTGaugeView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Average RTT")
         .accessibilityValue(
-            isRunning && valueMs > 0
+            showsValue && valueMs > 0
                 ? "\(valueMs.fractionDigitsRounded(to: 1)) milliseconds"
                 : "idle"
         )
@@ -163,7 +164,8 @@ struct RTTChartView: View {
             ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
                 AreaMark(
                     x: .value("Ping", index),
-                    y: .value("ms", item.rtt / 1000)
+                    yStart: .value("ms", yDomain.lowerBound),
+                    yEnd: .value("ms", item.rtt / 1000)
                 )
                 .foregroundStyle(DashGradient.area)
                 .interpolationMethod(.catmullRom)
@@ -196,6 +198,7 @@ struct RTTChartView: View {
             }
         }
         .frame(height: 190)
+        .clipped()
         .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: visible.count)
         .accessibilityLabel("RTT chart")
     }

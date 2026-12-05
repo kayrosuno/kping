@@ -31,8 +31,6 @@ struct NodeView: View {
 
     private var dashboard: some View {
         VStack(spacing: 20) {
-            ModeTabBar()
-
             Group {
                 if uiState.mode == .server {
                     ServerPanelView()

@@ -33,6 +33,8 @@ struct ClientPanelView: View {
     private var maxMs: Double { uiState.clusterRunning.maxRTTns / 1000 }
     private var pointCount: Int { uiState.clusterRunning.kpingDataChart.count }
     private var totalPings: Int64 { uiState.clusterRunning.totalSamples }
+    /// Hay datos de la última sesión aunque el cliente esté detenido.
+    private var hasData: Bool { uiState.clusterRunning.totalSamples > 0 }
 
     private var lastMs: Double { uiState.clusterRunning.actualRTTns / 1000 }
     private var hasLast: Bool {
@@ -207,13 +209,12 @@ struct ClientPanelView: View {
                 .foregroundStyle(.dashTextSecondary)
 
             Picker("Interval", selection: $uiState.clientIntervalns) {
+                Text("5 s").tag(5_000_000_000)
+                Text("2 s").tag(2_000_000_000)
                 Text("1 s").tag(1_000_000_000)
                 Text("500 ms").tag(500_000_000)
                 Text("250 ms").tag(250_000_000)
                 Text("100 ms").tag(100_000_000)
-                Text("50 ms").tag(50_000_000)
-                Text("25 ms").tag(25_000_000)
-                Text("10 ms").tag(10_000_000)
             }
             .pickerStyle(.menu)
             .labelsHidden()
@@ -288,7 +289,7 @@ struct ClientPanelView: View {
                 RTTGaugeView(
                     valueMs: medMs,
                     maxMs: maxMs,
-                    isRunning: isRunning
+                    showsValue: hasData
                 )
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -301,7 +302,7 @@ struct ClientPanelView: View {
                 RTTGaugeView(
                     valueMs: medMs,
                     maxMs: maxMs,
-                    isRunning: isRunning
+                    showsValue: hasData
                 )
                 VStack(alignment: .leading, spacing: 10) {
                     heroText
@@ -315,18 +316,27 @@ struct ClientPanelView: View {
 
     private var heroText: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(isRunning ? "Average round-trip" : "Ready to ping")
+            Text(heroTitle)
                 .font(.headline)
                 .foregroundStyle(.dashTextPrimary)
 
-            Text(
-                isRunning
-                    ? "\(uiState.clientProtocol.shortLabel) · \(uiState.clusterRunning.estadoCluster) · \(endpointText)"
-                    : "Enter a host and press Start"
-            )
-            .font(.subheadline)
-            .foregroundStyle(.dashTextSecondary)
+            Text(heroSubtitle)
+                .font(.subheadline)
+                .foregroundStyle(.dashTextSecondary)
         }
+    }
+
+    private var heroTitle: String {
+        if isRunning { return "Average round-trip" }
+        if hasData { return "Last session average" }
+        return "Ready to ping"
+    }
+
+    private var heroSubtitle: String {
+        if isRunning || hasData {
+            return "\(uiState.clientProtocol.shortLabel) · \(uiState.clusterRunning.estadoCluster) · \(endpointText)"
+        }
+        return "Enter a host and press Start"
     }
 
     private var statGrid: some View {
@@ -337,28 +347,28 @@ struct ClientPanelView: View {
             StatTile(
                 icon: "arrow.down.right",
                 title: "Min",
-                value: isRunning ? minMs.fractionDigitsRounded(to: 1) : "—",
+                value: hasData ? minMs.fractionDigitsRounded(to: 1) : "—",
                 unit: "ms",
                 tint: .dashCyan
             )
             StatTile(
                 icon: "equal",
                 title: "Med",
-                value: isRunning ? medMs.fractionDigitsRounded(to: 1) : "—",
+                value: hasData ? medMs.fractionDigitsRounded(to: 1) : "—",
                 unit: "ms",
                 tint: .dashViolet
             )
             StatTile(
                 icon: "arrow.up.right",
                 title: "Max",
-                value: isRunning ? maxMs.fractionDigitsRounded(to: 1) : "—",
+                value: hasData ? maxMs.fractionDigitsRounded(to: 1) : "—",
                 unit: "ms",
                 tint: .dashMagenta
             )
             StatTile(
                 icon: "clock.arrow.circlepath",
                 title: "Last",
-                value: isRunning && hasLast
+                value: hasData && hasLast
                     ? lastMs.fractionDigitsRounded(to: 1)
                     : "—",
                 unit: "ms",
@@ -399,6 +409,9 @@ struct ClientPanelView: View {
             } else {
                 RTTChartView(
                     points: uiState.clusterRunning.kpingDataChart
+                )
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
             }
         }
