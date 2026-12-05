@@ -57,7 +57,7 @@ struct ModeTabBar: View {
                 Text(appMode.label)
                     .font(.callout.weight(.semibold))
             }
-            .foregroundStyle(isSelected ? .white : .white.opacity(0.55))
+            .foregroundStyle(isSelected ? Color.white : Color.dashTextSecondary)
             .padding(.horizontal, 18)
             .padding(.vertical, 9)
             .background {

@@ -35,9 +35,13 @@ struct ServerPanelView: View {
                 heroCard
                 logCard
             }
+            .padding(.horizontal, 20)
             .padding(.bottom, 20)
+            .background(Color.clear)
         }
         .scrollIndicators(.hidden)
+        .scrollContentBackground(.hidden)
+        .background(Color.clear)
     }
 
     // MARK: - Cabecera
@@ -51,7 +55,7 @@ struct ServerPanelView: View {
 
                 Text("Listen for pings over QUIC, TCP or UDP")
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.dashTextSecondary)
             }
 
             Spacer()
@@ -104,7 +108,7 @@ struct ServerPanelView: View {
         return HStack(spacing: 6) {
             Text("Port")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.dashTextSecondary)
 
             TextField("Port", value: $uiState.serverPort, format: .number)
                 .textFieldStyle(.plain)
@@ -114,7 +118,7 @@ struct ServerPanelView: View {
                 .padding(.horizontal, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(.white.opacity(0.05))
+                        .fill(.dashFieldFill)
                 )
 #if os(iOS)
                 .keyboardType(.numberPad)
@@ -132,7 +136,7 @@ struct ServerPanelView: View {
                 .foregroundStyle(Color.dashCyan)
             Text("All interfaces · \(uiState.serverProtocol.shortLabel) · 0.0.0.0 / ::")
                 .font(.caption)
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(.dashTextTertiary)
         }
     }
 
@@ -219,7 +223,7 @@ struct ServerPanelView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(isListening ? "Listening" : "Server stopped")
                 .font(.headline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.dashTextPrimary)
 
             Text(
                 isListening
@@ -227,7 +231,7 @@ struct ServerPanelView: View {
                     : "Choose a port and press Start"
             )
             .font(.subheadline)
-            .foregroundStyle(.white.opacity(0.5))
+            .foregroundStyle(.dashTextSecondary)
         }
     }
 
@@ -266,7 +270,7 @@ struct ServerPanelView: View {
                 Spacer()
                 Text("\(uiState.serverLog.count) entries")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(.dashTextTertiary)
             }
 
             ActivityLogView(
@@ -308,7 +312,7 @@ struct ServerPanelView: View {
         case "Starting", "Setup", "Waiting":
             return .dashAmber
         default:
-            return .white.opacity(0.5)
+            return .dashTextSecondary
         }
     }
 
@@ -322,7 +326,7 @@ struct ServerPanelView: View {
         if isListening { return .dashGreen }
         if uiState.serverState.hasPrefix("Failed") { return .dashRed }
         if shortState == "Starting" { return .dashAmber }
-        return .white.opacity(0.5)
+        return .dashTextSecondary
     }
 }
 

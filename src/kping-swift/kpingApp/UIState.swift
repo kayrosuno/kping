@@ -39,6 +39,49 @@ enum AppMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Apariencia visual de la app.
+enum AppAppearance: String, CaseIterable, Identifiable {
+    case automatic
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .automatic: return "Automatic"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .automatic: return "circle.lefthalf.filled"
+        case .light: return "sun.max.fill"
+        case .dark: return "moon.fill"
+        }
+    }
+
+    /// Siguiente apariencia al pulsar el control de la barra de título.
+    var next: AppAppearance {
+        switch self {
+        case .automatic: return .light
+        case .light: return .dark
+        case .dark: return .automatic
+        }
+    }
+
+    /// `nil` en automático para que mande la apariencia del sistema.
+    var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .automatic: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 /// Evento del motor de cliente para la UI (muestra medida o línea de log).
 nonisolated enum ClientEvent: Sendable {
     case sample(ClientSample)
@@ -88,6 +131,9 @@ class UIState{
 
     /// Modo actual: cliente o servidor.
     var mode: AppMode = .client
+
+    /// Apariencia visual: automática, clara u oscura.
+    var appearance: AppAppearance = .automatic
 
     /// IP o hostname del equipo al que conectar. Editable en el panel cliente.
     var host: String = ""
@@ -153,6 +199,7 @@ class UIState{
     private static let serverProtocolKey = "serverProtocol"
     private static let recentHostsKey = "recentHosts"
     private static let modeKey = "appMode"
+    private static let appearanceKey = "appAppearance"
     private static let maxRecentHosts = 10
 
     private init() {
@@ -186,9 +233,20 @@ class UIState{
            let savedMode = AppMode(rawValue: rawMode) {
             mode = savedMode
         }
+        if let rawAppearance = defaults.string(forKey: Self.appearanceKey),
+           let savedAppearance = AppAppearance(rawValue: rawAppearance) {
+            appearance = savedAppearance
+        }
     }
 
-    /// Guarda host, puertos, intervalo, modo y hosts recientes.
+    /// Cambia la apariencia y la persiste.
+    func setAppearance(_ appearance: AppAppearance) {
+        guard self.appearance != appearance else { return }
+        self.appearance = appearance
+        UserDefaults.standard.set(appearance.rawValue, forKey: Self.appearanceKey)
+    }
+
+    /// Guarda host, puertos, intervalo, modo, apariencia y hosts recientes.
     func saveConnectionSettings() {
         let defaults = UserDefaults.standard
         defaults.set(host, forKey: Self.lastHostKey)
@@ -199,6 +257,7 @@ class UIState{
         defaults.set(serverProtocol.rawValue, forKey: Self.serverProtocolKey)
         defaults.set(recentHosts, forKey: Self.recentHostsKey)
         defaults.set(mode.rawValue, forKey: Self.modeKey)
+        defaults.set(appearance.rawValue, forKey: Self.appearanceKey)
     }
 
     /// Añade un host a la lista de recientes (sin duplicados, máximo 10).

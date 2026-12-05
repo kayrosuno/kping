@@ -30,6 +30,19 @@ struct RootView: View {
             NavigationStack(path: $uiState.path) {
                 SideBarView()
             }
+            .sheet(isPresented: $uiState.showAboutView) { AboutView() }
+            .toolbar {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    AppearanceButton()
+                    Button(
+                        action: {
+                            uiState.showAboutView = true
+                        },
+                        label: { Image(systemName: "info.circle") }
+                    )
+                    .accessibilityLabel("About")
+                }
+            }
         #else
             NavigationSplitView {
                 SideBarView()
@@ -40,13 +53,16 @@ struct RootView: View {
             }
             .sheet(isPresented: $uiState.showAboutView) { AboutView() }
             .toolbar {
-                ToolbarItem {  //Info
+                ToolbarItemGroup(placement: .primaryAction) {
+                    AppearanceButton()
                     Button(
                         action: {
                             uiState.showAboutView = true
                         },
                         label: { Image(systemName: "info.circle") }
                     )
+                    .accessibilityLabel("About")
+                    .help("About")
                 }
             }
             .navigationTitle(KPingState.Program + " " + KPingState.Version)

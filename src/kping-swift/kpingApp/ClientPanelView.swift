@@ -49,9 +49,13 @@ struct ClientPanelView: View {
                 chartCard
                 logCard
             }
+            .padding(.horizontal, 20)
             .padding(.bottom, 20)
+            .background(Color.clear)
         }
         .scrollIndicators(.hidden)
+        .scrollContentBackground(.hidden)
+        .background(Color.clear)
     }
 
     // MARK: - Cabecera
@@ -65,7 +69,7 @@ struct ClientPanelView: View {
 
                 Text("Measure round-trip time over QUIC, TCP, UDP or ICMP")
                     .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.dashTextSecondary)
             }
 
             Spacer()
@@ -89,7 +93,7 @@ struct ClientPanelView: View {
             HStack(spacing: 10) {
                 HStack(spacing: 8) {
                     Image(systemName: "globe")
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.dashTextTertiary)
 
                     TextField("IP or hostname", text: $uiState.host)
                         .textFieldStyle(.plain)
@@ -106,12 +110,12 @@ struct ClientPanelView: View {
                 .padding(.vertical, 10)
                 .background(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(.white.opacity(0.05))
+                        .fill(.dashFieldFill)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(
-                            hostError ? Color.dashRed.opacity(0.8) : .white.opacity(0.10),
+                            hostError ? Color.dashRed.opacity(0.8) : .dashHairline,
                             lineWidth: 1
                         )
                 )
@@ -174,7 +178,7 @@ struct ClientPanelView: View {
         return HStack(spacing: 6) {
             Text("Port")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.dashTextSecondary)
 
             TextField("Port", value: $uiState.clientPort, format: .number)
                 .textFieldStyle(.plain)
@@ -184,7 +188,7 @@ struct ClientPanelView: View {
                 .padding(.horizontal, 8)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(.white.opacity(0.05))
+                        .fill(.dashFieldFill)
                 )
 #if os(iOS)
                 .keyboardType(.numberPad)
@@ -200,7 +204,7 @@ struct ClientPanelView: View {
         return HStack(spacing: 6) {
             Text("Interval")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.dashTextSecondary)
 
             Picker("Interval", selection: $uiState.clientIntervalns) {
                 Text("1 s").tag(1_000_000_000)
@@ -313,7 +317,7 @@ struct ClientPanelView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(isRunning ? "Average round-trip" : "Ready to ping")
                 .font(.headline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.dashTextPrimary)
 
             Text(
                 isRunning
@@ -321,7 +325,7 @@ struct ClientPanelView: View {
                     : "Enter a host and press Start"
             )
             .font(.subheadline)
-            .foregroundStyle(.white.opacity(0.5))
+            .foregroundStyle(.dashTextSecondary)
         }
     }
 
@@ -378,17 +382,17 @@ struct ClientPanelView: View {
                 Spacer()
                 Text("last 80")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(.dashTextTertiary)
             }
 
             if pointCount == 0 {
                 VStack(spacing: 8) {
                     Image(systemName: "chart.xyaxis.line")
                         .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(.white.opacity(0.25))
+                        .foregroundStyle(.dashTextTertiary.opacity(0.7))
                     Text("No data yet")
                         .font(.callout)
-                        .foregroundStyle(.white.opacity(0.4))
+                        .foregroundStyle(.dashTextTertiary)
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 190)
@@ -410,7 +414,7 @@ struct ClientPanelView: View {
                 Spacer()
                 Text("\(uiState.clusterRunning.kpingDataString.count) entries")
                     .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(.dashTextTertiary)
             }
 
             ActivityLogView(
@@ -471,6 +475,6 @@ struct ClientPanelView: View {
             }
         }
         if uiState.clusterRunning.estadoCluster == "Error" { return .dashRed }
-        return uiState.host.isEmpty ? .white.opacity(0.5) : .dashCyan
+        return uiState.host.isEmpty ? .dashTextSecondary : .dashCyan
     }
 }

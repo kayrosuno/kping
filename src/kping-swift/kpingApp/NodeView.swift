@@ -26,26 +26,29 @@ struct NodeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
-            AppBackground()
+        dashboard
+    }
 
-            VStack(spacing: 20) {
-                ModeTabBar()
+    private var dashboard: some View {
+        VStack(spacing: 20) {
+            ModeTabBar()
 
-                Group {
-                    if uiState.mode == .server {
-                        ServerPanelView()
-                    } else {
-                        ClientPanelView()
-                    }
+            Group {
+                if uiState.mode == .server {
+                    ServerPanelView()
+                } else {
+                    ClientPanelView()
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
-            .padding(20)
-            .frame(maxWidth: 1120)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(.opacity.combined(with: .scale(scale: 0.98)))
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.35), value: uiState.mode)
+        .background(Color.clear)
+        .padding(.top, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(
+            reduceMotion ? nil : .snappy(duration: 0.35),
+            value: uiState.mode
+        )
     }
 }
 

@@ -38,18 +38,18 @@ struct StatTile: View {
                     .foregroundStyle(tint)
                 Text(title.uppercased())
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.dashTextSecondary)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value)
                     .font(.system(.title2, design: .rounded, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.dashTextPrimary)
                     .contentTransition(.numericText())
                 if let unit {
                     Text(unit)
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.dashTextTertiary)
                 }
             }
         }
@@ -57,11 +57,11 @@ struct StatTile: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.white.opacity(0.04))
+                .fill(.dashTileFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                .strokeBorder(.dashHairline, lineWidth: 1)
         )
     }
 }
@@ -79,7 +79,7 @@ struct RTTGaugeView: View {
 
         ZStack {
             Circle()
-                .stroke(.white.opacity(0.08), lineWidth: 14)
+                .stroke(.dashTrack, lineWidth: 14)
 
             Circle()
                 .trim(from: 0, to: isRunning ? max(fraction, 0.004) : 0)
@@ -94,14 +94,14 @@ struct RTTGaugeView: View {
             VStack(spacing: 2) {
                 Text(isRunning && valueMs > 0 ? valueMs.fractionDigitsRounded(to: 1) : "—")
                     .font(.system(size: 42, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.dashTextPrimary)
                     .contentTransition(.numericText())
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
 
                 Text("ms")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.dashTextTertiary)
 
                 if isRunning {
                     Text("AVG")
@@ -179,7 +179,7 @@ struct RTTChartView: View {
 
             if visibleMeanMs > 0 {
                 RuleMark(y: .value("Mean", visibleMeanMs))
-                    .foregroundStyle(.white.opacity(0.22))
+                    .foregroundStyle(.dashChartMean)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
             }
         }
@@ -189,9 +189,9 @@ struct RTTChartView: View {
         .chartYAxis {
             AxisMarks(position: .leading) { _ in
                 AxisGridLine()
-                    .foregroundStyle(.white.opacity(0.06))
+                    .foregroundStyle(.dashChartGrid)
                 AxisValueLabel()
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.dashTextTertiary)
                     .font(.caption2)
             }
         }
@@ -218,7 +218,7 @@ struct ActivityLogView: View {
                 if visible.isEmpty {
                     Text(emptyText)
                         .font(.callout)
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.dashTextTertiary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 30)
                 } else {
@@ -232,7 +232,7 @@ struct ActivityLogView: View {
 
                                 Text(entry.string)
                                     .font(.system(.caption, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.85))
+                                    .foregroundStyle(.dashTextPrimary)
                                     .textSelection(.enabled)
 
                                 Spacer(minLength: 0)
@@ -241,7 +241,7 @@ struct ActivityLogView: View {
                             .padding(.horizontal, 6)
                             .background(
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(entry.id % 2 == 0 ? .white.opacity(0.025) : .clear)
+                                    .fill(entry.id % 2 == 0 ? Color.dashRowFill : Color.clear)
                             )
                             .id(entry.id)
                         }
@@ -324,7 +324,7 @@ struct ProtocolNote: View {
 
             Text(text)
                 .font(.caption2)
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(.dashTextTertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Spacer(minLength: 0)
@@ -360,11 +360,11 @@ struct RadarPulseView: View {
                 }
 
                 Circle()
-                    .fill(.white.opacity(0.04))
+                    .fill(.dashTileFill)
                     .frame(width: 100, height: 100)
 
                 Circle()
-                    .stroke(.white.opacity(0.10), lineWidth: 1)
+                    .stroke(.dashHairline, lineWidth: 1)
                     .frame(width: 100, height: 100)
 
                 Image(systemName: "antenna.radiowaves.left.and.right")
