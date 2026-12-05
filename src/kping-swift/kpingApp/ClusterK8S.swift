@@ -69,6 +69,8 @@ final class ClusterK8S: @unchecked Sendable, Identifiable, Hashable {
     var actualRTTns = 0.0
     ///Counter
     private(set) var idCounter: Int64 = 0
+    /// Número total de muestras recibidas (para la media aunque se recorte el chart)
+    private(set) var totalSamples: Int64 = 0
     /// QCLient
     var qclient: QClient?
     
@@ -78,6 +80,20 @@ final class ClusterK8S: @unchecked Sendable, Identifiable, Hashable {
         self.clusterData = clusterData
         self.id = clusterData.id
        // self.appData = appData
+    }
+
+    /// init ClusterK8S a partir de un host/puerto editables.
+    /// Se crea un ClusterK8SData en memoria (no se inserta en SwiftData).
+    init(host: String, port: UInt16)
+    {
+        let data = ClusterK8SData(
+            id: UUID(),
+            name: host,
+            port: port,
+            nodes: [host]
+        )
+        self.clusterData = data
+        self.id = data.id
     }
 
     //dummy initialzer
@@ -96,11 +112,96 @@ final class ClusterK8S: @unchecked Sendable, Identifiable, Hashable {
 //        self.id = clusterData.id
 //    }
     
-    /// Resetear contadores
+    /// Resetear contadores y estadísticas
     func resetCounter() {
         kpingDataChart.removeAll(keepingCapacity: true)
         kpingDataString.removeAll(keepingCapacity: true)
-        //startTime = 0
+        minRTTns = 0.0
+        medRTTns = 0.0
+        maxRTTns = 0.0
+        actualRTTns = 0.0
+        idCounter = 0
+        totalSamples = 0
+    }
+
+    /// Registra una muestra de RTT: actualiza estadísticas, gráfica y registro.
+    func recordSample(
+        rtt: Double,
+        delay: Double,
+        timeReceived: Double,
+        message: String
+    ) {
+        apply(
+            samples: [
+                ClientSample(
+                    id: 0,
+                    rttMicros: rtt,
+                    delayMicros: delay,
+                    timestampMicros: timeReceived,
+                    message: message
+                )
+            ]
+        )
+    }
+
+    /// Aplica un lote de muestras con una sola escritura de estadísticas.
+    func apply(samples: [ClientSample]) {
+        guard !samples.isEmpty else { return }
+
+        var newMin = minRTTns
+        var newMax = maxRTTns
+        var newMed = medRTTns
+        var newActual = actualRTTns
+        var count = totalSamples
+
+        for sample in samples {
+            let rtt = sample.rttMicros
+            count += 1
+            newActual = rtt
+
+            if rtt > newMax { newMax = rtt }
+            if rtt < newMin || newMin == 0 { newMin = rtt }
+
+            newMed = newMed == 0
+                ? rtt
+                : ((newMed * Double(count - 1)) + rtt) / Double(count)
+
+            kpingDataChart.append(
+                RTTData(
+                    string: "",
+                    timeReceived: sample.timestampMicros,
+                    delay: sample.delayMicros,
+                    rtt: rtt
+                )
+            )
+            kpingDataString.append(
+                RTTData(
+                    string: sample.message,
+                    timeReceived: sample.timestampMicros,
+                    delay: sample.delayMicros,
+                    rtt: rtt
+                )
+            )
+        }
+
+        totalSamples = count
+        minRTTns = newMin
+        maxRTTns = newMax
+        medRTTns = newMed
+        actualRTTns = newActual
+
+        trimClientData()
+    }
+
+    /// Limita el historial del cliente al máximo de líneas de la GUI.
+    private func trimClientData() {
+        let maximum = KPingState.MAX_LINES_GUI
+        if kpingDataChart.count > maximum {
+            kpingDataChart.removeFirst(kpingDataChart.count - maximum)
+        }
+        if kpingDataString.count > maximum {
+            kpingDataString.removeFirst(kpingDataString.count - maximum)
+        }
     }
     
     func getCounterAndInc() -> Int64 {

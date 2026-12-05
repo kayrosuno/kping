@@ -47,7 +47,7 @@ struct KPingApp: App {
                     ClusterK8SData.self
                 ])
                 .environment(uiState)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(uiState.appearance.preferredColorScheme)
                 #if os(macOS)
                     .frame(minWidth: 600, minHeight: 400)
 
