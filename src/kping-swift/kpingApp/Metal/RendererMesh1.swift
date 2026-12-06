@@ -195,7 +195,8 @@ class RendererMesh1: NSObject, MTKViewDelegate
         var matrix_model_rot = MatrixFunctions.rotationAboutAxis(zAxis, byAngle: anguloZ)
         let matrix_model_scale =  MatrixFunctions.makeScaleMatrix(xScale: 0.2, yScale: 0.2)
         matrix_model_rot =  matrix_model_rot * matrix_model_scale * matrix_id
-        let matrix_perspective = MatrixFunctions.perspectiveProjection(aspect, fieldOfViewY: self.fov, near: 0.01, far: 100.0)
+        // Forzar aspect 1.0 para que la esfera nunca se deforme aunque el panel cambie de proporción.
+        let matrix_perspective = MatrixFunctions.perspectiveProjection(1.0, fieldOfViewY: self.fov, near: 0.01, far: 100.0)
         //makeScaleMatrix(xScale: 0.5, yScale: 0.5)
         
         // var Time = Date.now.timeIntervalSince1970  * 1000
