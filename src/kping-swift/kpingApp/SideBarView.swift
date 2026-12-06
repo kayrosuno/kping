@@ -28,14 +28,12 @@ struct SideBarView: View {
         GeometryReader { proxy in
             let isLandscape = proxy.size.width > proxy.size.height
                 && proxy.size.width >= 640
-            Group {
-                if isLandscape {
-                    landscapeLayout
-                } else {
-                    portraitLayout
-                }
+            if isLandscape {
+                landscapeLayout
+            } else {
+                portraitLayout
+                    .frame(width: proxy.size.width, height: proxy.size.height)
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #else
@@ -113,7 +111,7 @@ struct SideBarView: View {
     #endif
 
     // MARK: - Esfera 3D
-    private var sphereView: some View {
+    private var metalSphere: some View {
         HStack {
             //3D
             #if canImport(UIKit)
@@ -124,7 +122,11 @@ struct SideBarView: View {
             MetalViewMac(tipoRender: .Mesh_1)
             #endif
         }
-        .aspectRatio(1, contentMode: .fit)
+    }
+
+    // Esfera cuadrada (retrato / barra lateral macOS).
+    private var sphereView: some View {
+        metalSphere.aspectRatio(1, contentMode: .fit)
     }
 
     // MARK: - Layout vertical (retrato / barra lateral macOS)
@@ -147,7 +149,12 @@ struct SideBarView: View {
     // MARK: - Layout horizontal (apaisado iPhone/iPad)
     private var landscapeLayout: some View {
         #if os(iOS)
-        HStack(alignment: .center, spacing: 24) {
+        HStack(spacing: 0) {
+            // Panel con la esfera a la izquierda: ocupa todo el espacio y llega hasta el borde de la pantalla.
+            metalSphere
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // Columna de acciones a la derecha.
             ScrollView {
                 VStack(spacing: 16) {
                     headerBlock
@@ -158,13 +165,10 @@ struct SideBarView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.hidden)
-            .frame(maxWidth: 420)
-
-            sphereView
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: 360)
         }
-        .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
         #else
         portraitLayout
         #endif

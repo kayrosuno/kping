@@ -91,9 +91,9 @@ struct MetalViewIOS: UIViewRepresentable  {
             mtkView.enableSetNeedsDisplay = false
             mtkView.isPaused = false
             mtkView.framebufferOnly = false
-            // Forzar drawableSize cuadrado para que la esfera no se deforme con paneles no cuadrados
-            let drawableSizeI = min(mtkView.frame.size.width, mtkView.frame.size.height)
-            mtkView.drawableSize = CGSize(width: drawableSizeI, height: drawableSizeI)
+            // Ajustar el drawable al tamaño real del view (no cuadrado). El renderer usa el
+            // aspect real, así la esfera queda redonda aunque el panel no sea cuadrado.
+            mtkView.autoResizeDrawable = true
             //  mtkView.depthStencilPixelFormat = MTLPixelFormat(rawValue: 1)
             mtkView.clearDepth = 0.0;
             mtkView.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
@@ -126,9 +126,13 @@ struct MetalViewIOS: UIViewRepresentable  {
         
         //NSViewRepresentableContext<MetalViewMac>.self
         
-        // Forzar drawableSize cuadrado para que la esfera no se deforme con paneles no cuadrados
-        let drawableSizeI = min(nsView.frame.size.width, nsView.frame.size.height)
-        mtkView.drawableSize = CGSize(width: drawableSizeI, height: drawableSizeI)
+        if tipoRender == .Mesh_1 {
+            // Drawable ajustado al view real; el renderer usa el aspect real (esfera redonda).
+            mtkView.autoResizeDrawable = true
+        } else {
+            let drawableSizeI = min(nsView.frame.size.width, nsView.frame.size.height)
+            mtkView.drawableSize = CGSize(width: drawableSizeI, height: drawableSizeI)
+        }
     }
     
 }
