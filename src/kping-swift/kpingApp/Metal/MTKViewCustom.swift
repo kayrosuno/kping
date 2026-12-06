@@ -32,10 +32,11 @@ class MTKViewCustom: MTKView
 //        super.init(
 //    }
     
-    var deltaX = 0.0
-    var deltaY = 0.0
-    var lastX = 0.0
-    var lastY = 0.0
+    /// True mientras se esta arrastrando la esfera con un solo dedo.
+    var isPanningWithOneFinger: Bool = false
+
+    /// Distancia (en puntos) entre los dos primeros dedos en el ultimo frame del pellizco.
+    /// 0 = no hay pellizco activo.
     var lastPinchDistance: CGFloat = 0.0
    
 }
@@ -150,30 +151,25 @@ extension MTKViewCustom {  // <<<< -----------------Replace GameView with the vi
 
 
 #if canImport(UIKit)
-//--- Keyboard Input ---
-extension MTKViewCustom { // <<<< -----------------Replace GameView with the view name you want keyboard input on
-    
-    
-    
+//--- Touch Input (iOS/iPadOS) ---
+// Un dedo: arrastrar/mover la esfera (rotar la camara).
+// Dos dedos: pellizco -> zoom de la esfera (fov del renderer).
+extension MTKViewCustom {
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         let active = activeTouches(event: event, fallback: touches)
+        clearNavigationInput()
+
         if active.count >= 2 {
-            // Dos dedos: pellizco (zoom). No rotar ni mover la camara.
+            // Dos o mas dedos: pellizco (zoom). No se mueve la esfera.
+            isPanningWithOneFinger = false
             lastPinchDistance = distanceBetween(active)
-            Mouse.SetMouseButtonPressed(button: 0, isOn: false)
+        } else if active.count == 1 {
+            // Un dedo: mover/rotar la esfera (equivale a pulsar boton izquierdo y arrastrar).
+            isPanningWithOneFinger = true
+            lastPinchDistance = 0
+            Mouse.SetMouseButtonPressed(button: MouseCodes.left.rawValue, isOn: true)
             Mouse.ResetMouseDelta()
-            deltaX = 0.0
-            deltaY = 0.0
-        } else if let touch = touches.first {
-            // Un dedo: rotar la camara (comportamiento existente).
-            let position = touch.location(in: self)
-            lastX = position.x
-            lastY = position.y
-            Mouse.SetMouseButtonPressed(button: 0, isOn: true)
-            Mouse.ResetMouseDelta()
-            deltaX = 0.0
-            deltaY = 0.0
-            Keyboard.SetKeyPressed(KeyCodes.w.rawValue, isOn: true)
         }
     }
 
@@ -182,8 +178,14 @@ extension MTKViewCustom { // <<<< -----------------Replace GameView with the vie
         with event: UIEvent?
     ) {
         let active = activeTouches(event: event, fallback: touches)
+
         if active.count >= 2 {
             // Dos dedos: pellizco -> zoom (fov). Separar dedos acerca, juntar aleja.
+            // Se reutiliza la rueda del raton: RendererMesh1 consume el scroll en check_mouse().
+            isPanningWithOneFinger = false
+            Mouse.SetMouseButtonPressed(button: MouseCodes.left.rawValue, isOn: false)
+            Mouse.ResetMouseDelta()
+
             let currentDistance = distanceBetween(active)
             if lastPinchDistance > 0 {
                 let delta = currentDistance - lastPinchDistance
@@ -193,36 +195,54 @@ extension MTKViewCustom { // <<<< -----------------Replace GameView with the vie
             return
         }
 
-        // Un dedo: rotar la camara.
-        if let touch = touches.first {
-            let position = touch.location(in: self)
-            setMousePositionChanged(location: position)
-            deltaX = position.x - lastX
-            deltaY = position.y - lastY
-            lastX = position.x
-            lastY = position.y
+        guard isPanningWithOneFinger,
+              let touch = active.first else {
+            // Gesto cancelado o sin dedos validos: no ampliar ni reducir, no mover.
+            isPanningWithOneFinger = false
+            lastPinchDistance = 0
+            clearNavigationInput()
+            return
         }
+
+        let current = touch.location(in: self)
+        let previous = touch.previousLocation(in: self)
+
+        // Se reutiliza la navegacion de raton: el renderer solo aplica yaw/pitch cuando el
+        // boton izquierdo esta pulsado y consume los deltas acumulados.
+        // En UIKit la Y crece hacia abajo, igual que los deltas de raton en AppKit.
+        let delta = SIMD2<Float>(Float(current.x - previous.x),
+                                 Float(current.y - previous.y))
+        Mouse.SetMousePositionChange(overallPosition: SIMD2<Float>(Float(current.x),
+                                                                  Float(current.y)),
+                                     deltaPosition: delta)
     }
 
     override func touchesEnded(
         _ touches: Set<UITouch>,
         with event: UIEvent?
     ) {
+        // Dedos que siguen en pantalla (los de 'touches' acaban de levantarse).
         let remaining = activeTouches(event: event, fallback: touches)
             .filter { $0.phase != .ended && $0.phase != .cancelled }
+
         if remaining.count < 2 {
+            // Ya no hay pellizco posible.
             lastPinchDistance = 0
         }
+
         if remaining.isEmpty {
-            Mouse.SetMouseButtonPressed(button: 0, isOn: false)
-            Keyboard.SetKeyPressed(KeyCodes.w.rawValue, isOn: false)
-            Keyboard.SetKeyPressed(KeyCodes.s.rawValue, isOn: false)
-        } else if let touch = remaining.first {
-            // Queda un dedo: reanudar rotacion sin salto.
-            let position = touch.location(in: self)
-            lastX = position.x
-            lastY = position.y
+            // Sin dedos: estado a reposo.
+            isPanningWithOneFinger = false
+            clearNavigationInput()
+        } else if isPanningWithOneFinger {
+            // Se levanto un dedo y queda el que estaba arrastrando: seguir rotando sin salto
+            // (la posicion anterior de ese dedo se toma en el siguiente touchesMoved).
             Mouse.ResetMouseDelta()
+        } else {
+            // Se levanto un dedo de un pellizco y queda otro: no se reactiva el arrastre
+            // para evitar un salto brusco de la esfera. El usuario vuelve a tocar para mover.
+            isPanningWithOneFinger = false
+            clearNavigationInput()
         }
     }
 
@@ -230,24 +250,24 @@ extension MTKViewCustom { // <<<< -----------------Replace GameView with the vie
         _ touches: Set<UITouch>,
         with event: UIEvent?
     ) {
+        isPanningWithOneFinger = false
         lastPinchDistance = 0
+        clearNavigationInput()
+    }
+
+    /// Sensibilidad del pellizco aplicada al zoom (fov). El fov se mueve en grados
+    /// (clamp 1...80 en RendererMesh1), asi que un factor pequeno da un zoom suave.
+    private var pinchSensitivity: Float { 0.1 }
+
+    /// Deja el estado de navegacion de raton/teclado en reposo.
+    private func clearNavigationInput() {
         Mouse.SetMouseButtonPressed(button: 0, isOn: false)
+        Mouse.ResetMouseDelta()
         Keyboard.SetKeyPressed(KeyCodes.w.rawValue, isOn: false)
         Keyboard.SetKeyPressed(KeyCodes.s.rawValue, isOn: false)
     }
 
-    /// Sensibilidad del pellizco aplicada al zoom (fov).
-    private var pinchSensitivity: Float { 0.1 }
-
-    /// Toques activos sobre esta vista (todos los dedos en pantalla, filtrados a self).
-    private func activeTouches(event: UIEvent?, fallback: Set<UITouch>) -> [UITouch] {
-        if let all = event?.allTouches {
-            return all.filter { $0.view === self }
-        }
-        return Array(fallback)
-    }
-
-    /// Distancia en puntos entre los dos primeros toques.
+    /// Distancia en puntos entre los dos primeros toques (los dedos del pellizco).
     private func distanceBetween(_ touches: [UITouch]) -> CGFloat {
         guard touches.count >= 2 else { return 0 }
         let p0 = touches[0].location(in: self)
@@ -257,17 +277,13 @@ extension MTKViewCustom { // <<<< -----------------Replace GameView with the vie
         return sqrt(dx * dx + dy * dy)
     }
 
-    private func setMousePositionChanged(location: CGPoint){
-        let overallLocation = SIMD2(Float(location.x),
-                                     Float(location.y))
-        let deltaChange = SIMD2(Float(deltaX),
-                                 Float(deltaY))
-        Mouse.SetMousePositionChange(overallPosition: overallLocation,
-                                     deltaPosition: deltaChange)
-        
-        //print("Mouse overall:\(overallLocation)")
-        //print("Mouse delta:\(deltaChange)")
+    /// Toques activos sobre esta vista (todos los dedos en pantalla, filtrados a self).
+    private func activeTouches(event: UIEvent?, fallback: Set<UITouch>) -> [UITouch] {
+        if let all = event?.allTouches {
+            return all.filter { $0.view === self }
+        }
+        return Array(fallback)
     }
-    
 }
 #endif
+
