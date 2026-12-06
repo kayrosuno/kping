@@ -45,6 +45,8 @@ struct SideBarView: View {
             }
 
 #if os(iOS)
+            AppearanceButton()
+
             Button {
                 uiState.showAboutView = true
             } label: {
