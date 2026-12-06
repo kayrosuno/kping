@@ -24,83 +24,149 @@ struct SideBarView: View {
     @Environment(UIState.self) private var uiState
 
     var body: some View {
+        #if os(iOS)
+        GeometryReader { proxy in
+            let isLandscape = proxy.size.width > proxy.size.height
+                && proxy.size.width >= 640
+            Group {
+                if isLandscape {
+                    landscapeLayout
+                } else {
+                    portraitLayout
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #else
+        portraitLayout
+        #endif
+    }
+
+    // MARK: - Cabecera (logo + version)
+    private var headerBlock: some View {
+        VStack(alignment: .center) {
+            Image("kping").padding(
+                EdgeInsets(
+                    top: 5.0,
+                    leading: 5.0,
+                    bottom: 5.0,
+                    trailing: 5.0
+                )
+            )
+            Text("\(KPingState.Program) \(KPingState.Version)").padding(
+                EdgeInsets(
+                    top: 0.0,
+                    leading: 0.0,
+                    bottom: 10.0,
+                    trailing: 0.0
+                )
+            )
+        }
+    }
+
+    #if os(iOS)
+    // MARK: - Botones de accion (iOS)
+    @ViewBuilder
+    private var actionButtons: some View {
+        AppearanceButton()
+
+        Button {
+            uiState.showAboutView = true
+        } label: {
+            Label("About", systemImage: "info.circle")
+                .font(.title2.weight(.semibold))
+        }
+        .padding(.vertical, 14)
+        .padding(.horizontal, 24)
+        .background(Capsule().fill(.dashFieldFill))
+        .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
+
+        NavigationLink {
+            NodeView()
+        } label: {
+            Label("Server", systemImage: "server.rack")
+                .font(.title2.weight(.semibold))
+        }
+        .simultaneousGesture(TapGesture().onEnded {
+            uiState.mode = .server
+        })
+        .padding(.vertical, 14)
+        .padding(.horizontal, 24)
+        .background(Capsule().fill(.dashFieldFill))
+        .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
+
+        NavigationLink {
+            NodeView()
+        } label: {
+            Label("Client", systemImage: "antenna.radiowaves.left.and.right")
+                .font(.title2.weight(.semibold))
+        }
+        .simultaneousGesture(TapGesture().onEnded {
+            uiState.mode = .client
+        })
+        .padding(.vertical, 14)
+        .padding(.horizontal, 24)
+        .background(Capsule().fill(.dashFieldFill))
+        .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
+    }
+    #endif
+
+    // MARK: - Esfera 3D
+    private var sphereView: some View {
+        HStack {
+            //3D
+            #if canImport(UIKit)
+            MetalViewIOS(tipoRender: .Mesh_1)
+            #endif
+
+            #if canImport(AppKit)
+            MetalViewMac(tipoRender: .Mesh_1)
+            #endif
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+
+    // MARK: - Layout vertical (retrato / barra lateral macOS)
+    private var portraitLayout: some View {
         VStack {
-            VStack(alignment: .center) {
-                Image("kping").padding(
-                    EdgeInsets(
-                        top: 5.0,
-                        leading: 5.0,
-                        bottom: 5.0,
-                        trailing: 5.0
-                    )
-                )
-                Text("\(KPingState.Program) \(KPingState.Version)").padding(
-                    EdgeInsets(
-                        top: 0.0,
-                        leading: 0.0,
-                        bottom: 10.0,
-                        trailing: 0.0
-                    )
-                )
-            }
+            headerBlock
 
-#if os(iOS)
-            AppearanceButton()
+            #if os(iOS)
+            actionButtons
+            #endif
 
-            Button {
-                uiState.showAboutView = true
-            } label: {
-                Label("About", systemImage: "info.circle")
-                    .font(.title2.weight(.semibold))
-            }
-            .padding(.vertical, 14)
-            .padding(.horizontal, 24)
-            .background(Capsule().fill(.dashFieldFill))
-            .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
-
-            NavigationLink {
-                NodeView()
-            } label: {
-                Label("Server", systemImage: "server.rack")
-                    .font(.title2.weight(.semibold))
-            }
-            .simultaneousGesture(TapGesture().onEnded {
-                uiState.mode = .server
-            })
-            .padding(.vertical, 14)
-            .padding(.horizontal, 24)
-            .background(Capsule().fill(.dashFieldFill))
-            .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
-
-            NavigationLink {
-                NodeView()
-            } label: {
-                Label("Client", systemImage: "antenna.radiowaves.left.and.right")
-                    .font(.title2.weight(.semibold))
-            }
-            .simultaneousGesture(TapGesture().onEnded {
-                uiState.mode = .client
-            })
-            .padding(.vertical, 14)
-            .padding(.horizontal, 24)
-            .background(Capsule().fill(.dashFieldFill))
-            .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
-#endif
             Spacer()
-            HStack {
-                //3D
-#if canImport(UIKit)
-                MetalViewIOS(tipoRender: .Mesh_1)
-#endif
-
-#if canImport(AppKit)
-                MetalViewMac(tipoRender: .Mesh_1)
-#endif
-            }
-            .aspectRatio(1, contentMode: .fit)
+            sphereView
         }
         #if os(iOS)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
+    }
+
+    // MARK: - Layout horizontal (apaisado iPhone/iPad)
+    private var landscapeLayout: some View {
+        #if os(iOS)
+        HStack(alignment: .center, spacing: 24) {
+            ScrollView {
+                VStack(spacing: 16) {
+                    headerBlock
+                    actionButtons
+                }
+                .padding(.vertical, 24)
+                .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+            .frame(maxWidth: 420)
+
+            sphereView
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #else
+        portraitLayout
         #endif
     }
 }
