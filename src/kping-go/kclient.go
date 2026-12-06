@@ -1,5 +1,5 @@
 /*
-Copyright © 2023-2024 Alejandro Garcia <iacobus75@gmail.com>  <alejandro@kayros.uno>
+Copyright © 2023-2026 Alejandro Garcia <iacobus75@gmail.com>  <alejandro@kayros.uno>
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -16,20 +16,22 @@ limitations under the License.
 package main
 
 import (
-	"atomicgo.dev/keyboard"
-	"atomicgo.dev/keyboard/keys"
 	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"github.com/quic-go/quic-go"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 	"net"
 	"os"
 	"os/signal"
 	"strconv"
 	"time"
+
+	"atomicgo.dev/keyboard"
+	"atomicgo.dev/keyboard/keys"
+	"github.com/ishidawataru/sctp"
+	"github.com/quic-go/quic-go"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 )
 
 // We start a server echoing data on the first stream the client opens,
@@ -61,7 +63,7 @@ var loss = 0
 
 // Main echo client
 // llamada -> qgo ipaddress:port
-func QClient(bQuic bool, bUdp bool, args []string) {
+func KClient(bQuic bool, bUdp bool, bSctp bool, args []string) {
 
 	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
 	log.Info().Str(Program, Version).Msg("kping client mode")
@@ -96,7 +98,7 @@ func QClient(bQuic bool, bUdp bool, args []string) {
 				return
 			}
 
-			go clientLoop(conn, nil, nil)
+			go clientLoop(conn, nil, nil, nil)
 		} else {
 			argsConnection = args[0]
 			udpAdr, err := net.ResolveUDPAddr("udp", argsConnection)
@@ -117,8 +119,33 @@ func QClient(bQuic bool, bUdp bool, args []string) {
 			defer connUDP.Close()
 
 			//fmt.Printf("UDP client connected to %s\n", connUDP.RemoteAddr().String())
-			go clientLoop(nil, nil, connUDP)
+			go clientLoop(nil, nil, connUDP, nil)
 		}
+
+	} else if bSctp {
+
+		argsConnection = args[0]
+
+		tcpAdr, err := net.ResolveTCPAddr("tcp", argsConnection)
+		//log.Info().Str("arg0", args[0]).Msg("<< args[0]")
+		if err != nil {
+			log.Panic().Msg(err.Error())
+			panic(err.Error())
+		}
+		sctpAddr := &sctp.SCTPAddr{
+			IPAddrs: []net.IPAddr{{IP: tcpAdr.IP}},
+			Port:    tcpAdr.Port,
+		}
+		log.Info().Str("IP:", tcpAdr.IP.String()).Str("Port", fmt.Sprint(tcpAdr.Port)).Msg("Connecting to remote SCTP peer")
+
+		conn, err := sctp.DialSCTP("sctp", nil, sctpAddr)
+		if err != nil {
+			fmt.Printf("❌ Error al conectar con el servidor SCTP: %v", err)
+			os.Exit(1)
+		}
+		//Cerrar diferido
+		defer conn.Close()
+		go clientLoop(nil, nil, nil, conn)
 
 	} else {
 		argsConnection = args[0]
@@ -138,7 +165,7 @@ func QClient(bQuic bool, bUdp bool, args []string) {
 		}
 		//Cerrar diferido
 		defer conn.Close()
-		go clientLoop(nil, conn, nil)
+		go clientLoop(nil, conn, nil, nil)
 	}
 
 	//UUID
@@ -231,7 +258,7 @@ func printSummary() {
 }
 
 // Client Loop for QUIC
-func clientLoop(connQuic *quic.Conn, connTCP *net.TCPConn, connUDP *net.UDPConn) { //stream quic.Stream) {
+func clientLoop(connQuic *quic.Conn, connTCP *net.TCPConn, connUDP *net.UDPConn, connSCTP *sctp.SCTPConn) { //stream quic.Stream) {
 
 	//Stream Quic
 	var stream *quic.Stream
@@ -253,6 +280,9 @@ func clientLoop(connQuic *quic.Conn, connTCP *net.TCPConn, connUDP *net.UDPConn)
 	}
 	if connUDP != nil {
 		defer connUDP.Close()
+	}
+	if connSCTP != nil {
+		defer connSCTP.Close()
 	}
 
 	//Bucle de envío continuo del cliente
@@ -361,6 +391,31 @@ func clientLoop(connQuic *quic.Conn, connTCP *net.TCPConn, connUDP *net.UDPConn)
 			connUDP.SetReadDeadline(time.Now().Add(MAX_TIME_READ_DEADLINE))
 
 			bytesReaded, err = connUDP.Read(buf)
+			if err != nil {
+				//Log error
+				log.Error().Msg(fmt.Sprintf("Error '%s'", err.Error()))
+				chEndClient <- true //Notify client exit
+				return
+			}
+		}
+
+		//Conexion es UDP
+		if connSCTP != nil {
+			_, err = connSCTP.Write(data)
+			if err != nil {
+				//Log error
+				log.Error().Msg(fmt.Sprintf("Error '%s'", err.Error()))
+				chEndClient <- true //Notify client exit
+				return
+			}
+			//Leer echo desde el server
+			//
+			// TODO check reply
+			// Read data from the client
+			//readline for TCP
+			connSCTP.SetReadDeadline(time.Now().Add(MAX_TIME_READ_DEADLINE))
+
+			bytesReaded, err = connSCTP.Read(buf)
 			if err != nil {
 				//Log error
 				log.Error().Msg(fmt.Sprintf("Error '%s'", err.Error()))

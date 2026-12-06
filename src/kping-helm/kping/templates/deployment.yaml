@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: kping-server-deployment
-  namespace: kping
   labels:
     app: kping-server
 spec:
@@ -20,5 +19,15 @@ spec:
         image: kayrosuno/kping:latest
         ports:
         - containerPort: 25450
+          protocol: TCP
+          name: "tcp"
+        - containerPort: 25450
+          protocol: UDP
+          name: "quic-udp"
         - containerPort: 25451
+          protocol: UDP
+          name: "udp"
+        - containerPort: 25450
+          protocol: SCTP
+          name: "sctp"
         imagePullPolicy: Always

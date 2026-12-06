@@ -1,5 +1,5 @@
 /*
-Copyright © 2023-2025 Alejandro Garcia <iacobus75@gmail.com>  <alejandro@kayros.uno>
+Copyright © 2023-2026 Alejandro Garcia <iacobus75@gmail.com>  <alejandro@kayros.uno>
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -28,18 +28,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ishidawataru/sctp"
 	"github.com/quic-go/quic-go" //REDIS
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
 
 // Start a server that echos all data for each stream opened by the client
-func qserver(args []string) error {
+func kserver(args []string) error {
 
 	var port = sPortDefault
 	//var addr = "0.0.0.0:"
 	//var rtt RTTQUIC
 	var wg sync.WaitGroup
+	var nServers = 0
 
 	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
 
@@ -89,10 +91,11 @@ func qserver(args []string) error {
 	listenerQuic4, err := tr.Listen(GenerateTLSConfig(), &quicConf)
 	if err != nil {
 		log.Error().Msg(fmt.Sprintf("Error %s", err.Error()))
-		return err
+		//return err
+	} else {
+		log.Info().Msg(fmt.Sprintf("Starting kping IPv4-QUIC/UDP server on port %s", listenerQuic4.Addr().String()))
+		nServers += 1
 	}
-	log.Info().Msg(fmt.Sprintf("Starting ping IPv4-QUIC/UDP server on port %s", listenerQuic4.Addr().String()))
-
 	// IPv6 /////////////////////////////////////
 	// UDP+QUIC ipv6 ////////////////////////////
 	// 1.- UDP
@@ -110,9 +113,10 @@ func qserver(args []string) error {
 	listenerQuic6, err6 := tr6.Listen(GenerateTLSConfig(), &quicConf6)
 	if err6 != nil {
 		log.Error().Msg(fmt.Sprintf("Error %s", err6.Error()))
-		return err6
+	} else {
+		log.Info().Msg(fmt.Sprintf("Starting kping IPv6-QUIC/UDP server on port %s", listenerQuic6.Addr().String()))
+		nServers += 1
 	}
-	log.Info().Msg(fmt.Sprintf("Starting ping IPv6-QUIC/UDP server on port %s", listenerQuic6.Addr().String()))
 
 	// IPv4 ////////////////////////////
 	// TCP4 ////////////////////////////
@@ -121,22 +125,60 @@ func qserver(args []string) error {
 	if errTCP != nil {
 		log.Error().Msg(fmt.Sprintf("Error %s", errTCP.Error()))
 		return errTCP
+	} else {
+		log.Info().Msg(fmt.Sprintf("Starting kping IPv4-TCP server on port %s", listenerTCP4.Addr().String()))
+		nServers += 1
 	}
-	log.Info().Msg(fmt.Sprintf("Starting ping IPv4-TCP server on port %s", listenerTCP4.Addr().String()))
 
-	wg.Add(4)
+	// IPv4 ////////////////////////////
+	// SCTP ////////////////////////////
+	// 1.- Listen SCTP
+
+	tcpAdr, errSCTP := net.ResolveTCPAddr("tcp", "0.0.0.0:"+strconv.Itoa(iPort))
+	//log.Info().Str("arg0", args[0]).Msg("<< args[0]")
+	if errSCTP != nil {
+		log.Error().Msg(fmt.Sprintf("Error %s", errSCTP.Error()))
+		//return errSCTP
+	}
+
+	sctpAddr := &sctp.SCTPAddr{
+		IPAddrs: []net.IPAddr{{IP: tcpAdr.IP}},
+		Port:    tcpAdr.Port,
+	}
+
+	listenerSCTP4, errSCTP := sctp.ListenSCTP("sctp", sctpAddr)
+	if errSCTP != nil {
+		log.Error().Msg(fmt.Sprintf("Error %s", errSCTP.Error()))
+		//return errTCP
+	} else {
+		log.Info().Msg(fmt.Sprintf("Starting kping IPv4-SCTP server on port %s", listenerSCTP4.Addr().String()))
+		nServers += 1
+	}
+
+	wg.Add(nServers + 1)
 
 	//Listen IPv4. QUIC
-	go listenIPv4QUIC(listenerQuic4, &wg)
+	if listenerQuic4 != nil {
+		go listenIPv4QUIC(listenerQuic4, &wg)
+	}
 
 	//Listen IPv6. QUIC
-	go listenIPv6QUIC(listenerQuic6, &wg)
+	if listenerQuic6 != nil {
+		go listenIPv6QUIC(listenerQuic6, &wg)
+	}
 
 	//Listen UDP4
 	go listenIPv4UDP(iPort, &wg)
 
 	//Listen TCP4
-	go listenIPv4TCP(listenerTCP4, &wg)
+	if listenerTCP4 != nil {
+		go listenIPv4TCP(listenerTCP4, &wg)
+	}
+
+	//Listen SCTP4
+	if listenerSCTP4 != nil {
+		go listenIPv4SCTP(listenerSCTP4, &wg)
+	}
 
 	wg.Wait()
 
@@ -149,7 +191,7 @@ func listenIPv4UDP(iPort int, wg *sync.WaitGroup) {
 
 	//NOTA: Use port+1 to permit listen QUIC/UDP on trraget port and targetport+1 for UDP without QUIC
 
-	log.Info().Msg(fmt.Sprintf("Starting ping IPv4-UDP server on port %d", iPort+1))
+	log.Info().Msg(fmt.Sprintf("Starting kping IPv4-UDP server on port %d", iPort+1))
 	//for { //TODO check SIGTERM
 	// UDP  ///////////////////////////////
 	// 1. Resolver la dirección UDP
@@ -170,6 +212,22 @@ func listenIPv4UDP(iPort int, wg *sync.WaitGroup) {
 	}
 
 	//}
+}
+
+// Nueva conexión aceptada
+func listenIPv4SCTP(listener *sctp.SCTPListener, wg *sync.WaitGroup) {
+	defer wg.Done()
+
+	for {
+		connSCTP, err := listener.AcceptSCTP()
+		if err != nil {
+			log.Error().Msg(fmt.Sprintf("Error with new connection: %s", err.Error()))
+			break
+		}
+
+		fmt.Printf("📡 Nueva conexión desde: %s\n", connSCTP.RemoteAddr())
+		go handleSCTP4Connection(connSCTP)
+	}
 }
 
 // Nueva conexión aceptada
@@ -287,6 +345,82 @@ func handleUDP4Connection(conn *net.UDPConn) {
 
 }
 
+// Nueva conexion SCTP aceptada
+func handleSCTP4Connection(conn *sctp.SCTPConn) {
+
+	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
+
+	remoteAddr := conn.RemoteAddr().String()
+	log.Info().Msg(fmt.Sprintf("New SCTP connection <-- client from %s", remoteAddr))
+
+	defer conn.Close()
+
+	// Echo local for data send by client
+	for {
+		//
+		//Leer los datos
+		//----------------------------
+		//
+		buf := make([]byte, maxMessage)
+
+		// Read data from the client
+		bytesReaded, err := conn.Read(buf)
+		if err != nil {
+			if err != io.EOF {
+				//Log error
+				log.Error().Msg(fmt.Sprintf("Client %s '%s'", remoteAddr, err.Error()))
+				break
+			}
+		}
+
+		// Process and use the data (here, we'll just print it)
+		// fmt.Printf("Received: %s\n", buf[:bytesReaded])
+
+		//Unmarshalling JSON
+		var rtt RTTQUIC
+
+		if err := json.Unmarshal(buf[:bytesReaded], &rtt); err != nil { //El unmarshal se lee de un slice con los datos leidos, no mas para evitar datos erroneos
+			log.Error().Msg(fmt.Sprintf("Error unmarshalling json data: %s", err.Error()))
+			break
+		}
+
+		rtt.Time_server = time.Now().UnixMicro()
+		rtt.LenPayloadReaded = len(rtt.Data)
+
+		//log.Info().Msg(fmt.Sprintf("<<<: %s Got '%s'", conn.RemoteAddr().String(), string(buf)))
+
+		//
+		//Escribir respuesta al cliente
+		//----------------------------
+		//
+
+		//marshall json
+		data, err := json.Marshal(rtt)
+		if err != nil {
+			//Log error
+			log.Error().Msg(fmt.Sprintf("Json marshall failed '%s'", err.Error()))
+			continue
+		}
+		//
+		//Enviar data json
+		//
+		// Send data to the server
+		_, err = conn.Write(data)
+		if err != nil {
+			//Log error
+			log.Error().Msg(fmt.Sprintf("Error '%s'", err.Error()))
+			continue
+		}
+
+		//Int64("t_marshall", time_marshall).Int64("t_send", time_send).
+		//log.Info().Msg(fmt.Sprintf("-> '%s' mesg: '%s'", conn.RemoteAddr().String(), data))
+
+	}
+
+	//Log error
+	log.Info().Msg(fmt.Sprintf("Close connection SCTP client %s ", remoteAddr))
+}
+
 // Nueva conexión QUIC aceptada
 func handleQUICConnection(conn *quic.Conn) {
 
@@ -387,7 +521,7 @@ func handleQUICConnection(conn *quic.Conn) {
 	}
 
 	//Log error
-	log.Info().Msg(fmt.Sprintf("Close connection client %s ", conn.RemoteAddr().String()))
+	log.Info().Msg(fmt.Sprintf("Close connection QUIC client %s ", conn.RemoteAddr().String()))
 
 }
 
@@ -462,6 +596,6 @@ func handleTCPConnection(conn net.Conn) {
 	}
 
 	//Log error
-	log.Info().Msg(fmt.Sprintf("Close connection client %s ", conn.RemoteAddr().String()))
+	log.Info().Msg(fmt.Sprintf("Close connection TCP client %s ", conn.RemoteAddr().String()))
 
 }
