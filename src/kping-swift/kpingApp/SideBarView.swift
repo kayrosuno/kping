@@ -95,6 +95,7 @@ struct SideBarView: View {
                 MetalViewMac(tipoRender: .Mesh_1)
 #endif
             }
+            .aspectRatio(1, contentMode: .fit)
         }
     }
 }

@@ -96,7 +96,9 @@ struct MetalViewMac: NSViewRepresentable  {
             mtkView.isPaused = false
             
             mtkView.framebufferOnly = false
-            mtkView.drawableSize = mtkView.frame.size
+            // Forzar drawableSize cuadrado para que la esfera no se deforme con paneles no cuadrados
+            let drawableSizeM = min(mtkView.frame.size.width, mtkView.frame.size.height)
+            mtkView.drawableSize = CGSize(width: drawableSizeM, height: drawableSizeM)
             //  mtkView.depthStencilPixelFormat = MTLPixelFormat(rawValue: 1)
             mtkView.clearDepth = 0.0
             mtkView.alphaValue = 1
@@ -132,7 +134,9 @@ struct MetalViewMac: NSViewRepresentable  {
         
         //NSViewRepresentableContext<MetalViewMac>.self
         
-        mtkView.drawableSize = nsView.frame.size
+        // Forzar drawableSize cuadrado para que la esfera no se deforme con paneles no cuadrados
+        let drawableSizeM = min(nsView.frame.size.width, nsView.frame.size.height)
+        mtkView.drawableSize = CGSize(width: drawableSizeM, height: drawableSizeM)
     }
     
     
