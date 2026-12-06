@@ -62,6 +62,10 @@ actor QClient {
     private var handleClientConnectionStateChanged: (@Sendable (NWConnection.State) -> Void)?
     /// Callback de muestras medidas.
     private var onSample: (@Sendable (ClientSample) -> Void)?
+    /// Notifica cada mensaje/paquete enviado (id de mensaje).
+    private var onPacketSent: (@Sendable (Int64) -> Void)?
+    /// Notifica cada mensaje/paquete perdido por timeout (id de mensaje).
+    private var onPacketLost: (@Sendable (Int64) -> Void)?
 
     /// Id de iteración/mensaje.
     private(set) var iteration: Int64 = 1
@@ -131,6 +135,16 @@ actor QClient {
     /// Callback de muestras. Debe ser rápido y no bloquear.
     func setOnSample(_ handler: @escaping @Sendable (ClientSample) -> Void) {
         onSample = handler
+    }
+
+    /// Notifica cada mensaje/paquete enviado.
+    func setOnPacketSent(_ handler: @escaping @Sendable (Int64) -> Void) {
+        onPacketSent = handler
+    }
+
+    /// Notifica cada mensaje/paquete perdido por timeout.
+    func setOnPacketLost(_ handler: @escaping @Sendable (Int64) -> Void) {
+        onPacketLost = handler
     }
 
     func SetClientHandleConnectionStateChanged(
@@ -229,6 +243,10 @@ actor QClient {
         nwConnection?.stateUpdateHandler = nil
         nwConnection?.cancel()
         nwConnection = nil
+        // Los mensajes enviados sin respuesta al detenerse se cuentan como perdidos.
+        for key in sentAt.keys {
+            onPacketLost?(key)
+        }
         sentAt.removeAll()
         finish()
     }
@@ -327,6 +345,7 @@ actor QClient {
             let sendId = message.Id
             let monotonic = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
             sentAt[sendId] = monotonic
+            onPacketSent?(sendId)
             iteration += 1
             purgeStaleSent(now: monotonic)
 
@@ -351,10 +370,11 @@ actor QClient {
 
     private func purgeStaleSent(now: UInt64) {
         let expired = sentAt
-            .filter { now &- $0.value > 5_000_000_000 }
+            .filter { now &- $0.value > 2_000_000_000 }
             .map(\.key)
         for key in expired {
             sentAt.removeValue(forKey: key)
+            onPacketLost?(key)
         }
     }
 

@@ -21,6 +21,8 @@
 import SwiftUI
 
 struct SideBarView: View {
+    @Environment(UIState.self) private var uiState
+
     var body: some View {
         VStack {
             VStack(alignment: .center) {
@@ -41,23 +43,46 @@ struct SideBarView: View {
                     )
                 )
             }
+
 #if os(iOS)
+            Button {
+                uiState.showAboutView = true
+            } label: {
+                Label("About", systemImage: "info.circle")
+                    .font(.title2.weight(.semibold))
+            }
+            .padding(.vertical, 14)
+            .padding(.horizontal, 24)
+            .background(Capsule().fill(.dashFieldFill))
+            .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
+
             NavigationLink {
                 NodeView()
-                    .navigationTitle(
-                        KPingState.Program + " " + KPingState.Version
-                    )
             } label: {
-                Label("Go", systemImage: "arrow.right.circle.fill")
+                Label("Server", systemImage: "server.rack")
+                    .font(.title2.weight(.semibold))
             }
-            .padding(
-                EdgeInsets(
-                    top: 10.0,
-                    leading: 0.0,
-                    bottom: 0.0,
-                    trailing: 0.0
-                )
-            )
+            .simultaneousGesture(TapGesture().onEnded {
+                uiState.mode = .server
+            })
+            .padding(.vertical, 14)
+            .padding(.horizontal, 24)
+            .background(Capsule().fill(.dashFieldFill))
+            .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
+
+            NavigationLink {
+                NodeView()
+            } label: {
+                Label("Client", systemImage: "antenna.radiowaves.left.and.right")
+                    .font(.title2.weight(.semibold))
+            }
+            .simultaneousGesture(TapGesture().onEnded {
+                uiState.mode = .client
+            })
+            .padding(.vertical, 14)
+            .padding(.horizontal, 24)
+            .background(Capsule().fill(.dashFieldFill))
+            .overlay(Capsule().strokeBorder(.dashHairline, lineWidth: 1))
 #endif
             Spacer()
             HStack {

@@ -71,6 +71,15 @@ final class ClusterK8S: @unchecked Sendable, Identifiable, Hashable {
     private(set) var idCounter: Int64 = 0
     /// Número total de muestras recibidas (para la media aunque se recorte el chart)
     private(set) var totalSamples: Int64 = 0
+    /// Número total de mensajes/paquetes enviados.
+    private(set) var totalSent: Int64 = 0
+    /// Número total de mensajes/paquetes perdidos (timeout sin respuesta).
+    private(set) var totalLost: Int64 = 0
+    /// Porcentaje de pérdida calculado sobre los enviados.
+    var packetLossPercent: Double {
+        guard totalSent > 0 else { return 0 }
+        return Double(totalLost) / Double(totalSent) * 100.0
+    }
     /// QCLient
     var qclient: QClient?
     
@@ -122,6 +131,8 @@ final class ClusterK8S: @unchecked Sendable, Identifiable, Hashable {
         actualRTTns = 0.0
         idCounter = 0
         totalSamples = 0
+        totalSent = 0
+        totalLost = 0
     }
 
     /// Registra una muestra de RTT: actualiza estadísticas, gráfica y registro.
@@ -209,5 +220,15 @@ final class ClusterK8S: @unchecked Sendable, Identifiable, Hashable {
         idCounter = idCounter + 1
         
         return counter
+    }
+
+    /// Registra un mensaje/paquete enviado.
+    func incrementSent() {
+        totalSent += 1
+    }
+
+    /// Registra un mensaje/paquete perdido (timeout sin respuesta).
+    func incrementLost() {
+        totalLost += 1
     }
 }

@@ -29,6 +29,10 @@ nonisolated final class ICMPPinger: @unchecked Sendable {
     var onSample: (@Sendable (Double, String) -> Void)?
     var onLog: (@Sendable (String) -> Void)?
     var onError: (@Sendable (String) -> Void)?
+    /// Notifica cada paquete ICMP enviado (secuencia).
+    var onPacketSent: (@Sendable (UInt16) -> Void)?
+    /// Notifica cada paquete ICMP perdido por timeout (secuencia).
+    var onPacketLost: (@Sendable (UInt16) -> Void)?
 
     private enum PingerError: LocalizedError {
         case resolve(String)
@@ -239,6 +243,7 @@ nonisolated final class ICMPPinger: @unchecked Sendable {
         }
 
         pending[seq] = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
+        onPacketSent?(seq)
     }
 
     private func expireTimeouts() {
@@ -250,6 +255,7 @@ nonisolated final class ICMPPinger: @unchecked Sendable {
         for seq in expired {
             pending.removeValue(forKey: seq)
             onLog?("Request timeout for icmp_seq \(seq)")
+            onPacketLost?(seq)
         }
     }
 

@@ -32,9 +32,23 @@ struct ClientPanelView: View {
     private var medMs: Double { uiState.clusterRunning.medRTTns / 1000 }
     private var maxMs: Double { uiState.clusterRunning.maxRTTns / 1000 }
     private var pointCount: Int { uiState.clusterRunning.kpingDataChart.count }
-    private var totalPings: Int64 { uiState.clusterRunning.totalSamples }
     /// Hay datos de la última sesión aunque el cliente esté detenido.
     private var hasData: Bool { uiState.clusterRunning.totalSamples > 0 }
+    /// Total de mensajes/paquetes enviados en la sesión actual.
+    private var totalSent: Int64 { uiState.clusterRunning.totalSent }
+    /// Total de mensajes/paquetes perdidos por timeout en la sesión actual.
+    private var totalLost: Int64 { uiState.clusterRunning.totalLost }
+    /// Porcentaje de pérdida sobre los mensajes enviados.
+    private var lossPercent: Double { uiState.clusterRunning.packetLossPercent }
+    /// ¿Hay datos de envío para mostrar?
+    private var hasLossData: Bool { totalSent > 0 }
+
+    private var lossColor: Color {
+        if !hasLossData { return .dashTextSecondary }
+        if lossPercent == 0 { return .dashGreen }
+        if lossPercent < 10 { return .dashAmber }
+        return .dashRed
+    }
 
     private var lastMs: Double { uiState.clusterRunning.actualRTTns / 1000 }
     private var hasLast: Bool {
@@ -376,9 +390,22 @@ struct ClientPanelView: View {
             )
             StatTile(
                 icon: "paperplane.fill",
-                title: "Pings",
-                value: "\(totalPings)",
+                title: "Sent",
+                value: "\(totalSent)",
                 tint: .dashMint
+            )
+            StatTile(
+                icon: "exclamationmark.triangle",
+                title: "Lost",
+                value: "\(totalLost)",
+                tint: .dashRed
+            )
+            StatTile(
+                icon: "percent",
+                title: "Loss",
+                value: hasLossData ? lossPercent.fractionDigitsRounded(to: 1) : "—",
+                unit: "%",
+                tint: lossColor
             )
         }
     }

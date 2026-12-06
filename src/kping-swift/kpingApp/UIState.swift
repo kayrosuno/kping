@@ -356,6 +356,17 @@ class UIState{
                     self?.icmpFailed(message)
                 }
             }
+            pinger.onPacketSent = { [weak self] _ in
+                Task { @MainActor in
+                    self?.clusterRunning.incrementSent()
+                }
+            }
+            pinger.onPacketLost = { [weak self] seq in
+                Task { @MainActor in
+                    self?.clusterRunning.incrementLost()
+                    self?.appendClientLog("ICMP timeout: seq=\(seq)")
+                }
+            }
             icmpPinger = pinger
             pinger.start()
             return
@@ -375,6 +386,17 @@ class UIState{
                 await qclient.setInterval(clientIntervalns)
                 await qclient.setOnSample { [weak self] sample in
                     self?.clientEvents.append(.sample(sample))
+                }
+                await qclient.setOnPacketSent { [weak self] _ in
+                    Task { @MainActor in
+                        self?.clusterRunning.incrementSent()
+                    }
+                }
+                await qclient.setOnPacketLost { [weak self] _ in
+                    Task { @MainActor in
+                        self?.clusterRunning.incrementLost()
+                        self?.appendClientLog("\(self?.clientProtocol.shortLabel ?? "") timeout: id lost")
+                    }
                 }
                 await qclient.SetClientHandleConnectionStateChanged(
                     handleClientConnectionStateChanged: { state in
