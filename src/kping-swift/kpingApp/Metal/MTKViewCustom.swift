@@ -36,6 +36,7 @@ class MTKViewCustom: MTKView
     var deltaY = 0.0
     var lastX = 0.0
     var lastY = 0.0
+    var lastPinchDistance: CGFloat = 0.0
    
 }
 
@@ -155,24 +156,24 @@ extension MTKViewCustom { // <<<< -----------------Replace GameView with the vie
     
     
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if let touch = touches.first {  //Coge solo la primera posicion de los touches para mover, sino se hace un lio
+        let active = activeTouches(event: event, fallback: touches)
+        if active.count >= 2 {
+            // Dos dedos: pellizco (zoom). No rotar ni mover la camara.
+            lastPinchDistance = distanceBetween(active)
+            Mouse.SetMouseButtonPressed(button: 0, isOn: false)
+            Mouse.ResetMouseDelta()
+            deltaX = 0.0
+            deltaY = 0.0
+        } else if let touch = touches.first {
+            // Un dedo: rotar la camara (comportamiento existente).
             let position = touch.location(in: self)
-            //print("Began: \(position)")
             lastX = position.x
             lastY = position.y
-        }
-        
-        Mouse.SetMouseButtonPressed(button: 0, isOn: true)
-        Mouse.ResetMouseDelta()
-        deltaX = 0.0
-        deltaY = 0.0
-        if touches.count < 2
-        {
-            Keyboard.SetKeyPressed(UInt16(0x0D), isOn: true)
-        }
-        else
-        {
-            Keyboard.SetKeyPressed(UInt16(0x01), isOn: true)
+            Mouse.SetMouseButtonPressed(button: 0, isOn: true)
+            Mouse.ResetMouseDelta()
+            deltaX = 0.0
+            deltaY = 0.0
+            Keyboard.SetKeyPressed(KeyCodes.w.rawValue, isOn: true)
         }
     }
 
@@ -180,52 +181,82 @@ extension MTKViewCustom { // <<<< -----------------Replace GameView with the vie
         _ touches: Set<UITouch>,
         with event: UIEvent?
     ) {
+        let active = activeTouches(event: event, fallback: touches)
+        if active.count >= 2 {
+            // Dos dedos: pellizco -> zoom (fov). Separar dedos acerca, juntar aleja.
+            let currentDistance = distanceBetween(active)
+            if lastPinchDistance > 0 {
+                let delta = currentDistance - lastPinchDistance
+                Mouse.ScrollMouse(deltaY: Float(delta) * pinchSensitivity)
+            }
+            lastPinchDistance = currentDistance
+            return
+        }
+
+        // Un dedo: rotar la camara.
         if let touch = touches.first {
             let position = touch.location(in: self)
-            //print("moved \(position)")
             setMousePositionChanged(location: position)
-            
-            //Calcular Delta
             deltaX = position.x - lastX
             deltaY = position.y - lastY
             lastX = position.x
             lastY = position.y
-            
-            
         }
-        
     }
-    
-    
+
     override func touchesEnded(
         _ touches: Set<UITouch>,
         with event: UIEvent?
-    ){
-        if let touch = touches.first {
-            let position = touch.location(in: self)
-            //print("End \(position)")
-            //TODO
+    ) {
+        let remaining = activeTouches(event: event, fallback: touches)
+            .filter { $0.phase != .ended && $0.phase != .cancelled }
+        if remaining.count < 2 {
+            lastPinchDistance = 0
         }
-        
-        Mouse.SetMouseButtonPressed(button: 0 /*left*/, isOn: false)
-        Keyboard.SetKeyPressed(UInt16(0x0D), isOn: false)
-        Keyboard.SetKeyPressed(UInt16(0x01), isOn: false)
-
+        if remaining.isEmpty {
+            Mouse.SetMouseButtonPressed(button: 0, isOn: false)
+            Keyboard.SetKeyPressed(KeyCodes.w.rawValue, isOn: false)
+            Keyboard.SetKeyPressed(KeyCodes.s.rawValue, isOn: false)
+        } else if let touch = remaining.first {
+            // Queda un dedo: reanudar rotacion sin salto.
+            let position = touch.location(in: self)
+            lastX = position.x
+            lastY = position.y
+            Mouse.ResetMouseDelta()
+        }
     }
-    
-    
+
     override func touchesCancelled(
         _ touches: Set<UITouch>,
         with event: UIEvent?
-    )
-    {
-        Mouse.SetMouseButtonPressed(button: 0 /*left*/, isOn: false)
-     
-            Keyboard.SetKeyPressed(UInt16(0x0D), isOn: false)
-            Keyboard.SetKeyPressed(UInt16(0x01), isOn: false)
-   
-       
+    ) {
+        lastPinchDistance = 0
+        Mouse.SetMouseButtonPressed(button: 0, isOn: false)
+        Keyboard.SetKeyPressed(KeyCodes.w.rawValue, isOn: false)
+        Keyboard.SetKeyPressed(KeyCodes.s.rawValue, isOn: false)
     }
+
+    /// Sensibilidad del pellizco aplicada al zoom (fov).
+    private var pinchSensitivity: Float { 0.1 }
+
+    /// Toques activos sobre esta vista (todos los dedos en pantalla, filtrados a self).
+    private func activeTouches(event: UIEvent?, fallback: Set<UITouch>) -> [UITouch] {
+        if let all = event?.allTouches {
+            return all.filter { $0.view === self }
+        }
+        return Array(fallback)
+    }
+
+    /// Distancia en puntos entre los dos primeros toques.
+    private func distanceBetween(_ touches: [UITouch]) -> CGFloat {
+        guard touches.count >= 2 else { return 0 }
+        let p0 = touches[0].location(in: self)
+        let p1 = touches[1].location(in: self)
+        let dx = p1.x - p0.x
+        let dy = p1.y - p0.y
+        return sqrt(dx * dx + dy * dy)
+    }
+
     private func setMousePositionChanged(location: CGPoint){
         let overallLocation = SIMD2(Float(location.x),
                                      Float(location.y))

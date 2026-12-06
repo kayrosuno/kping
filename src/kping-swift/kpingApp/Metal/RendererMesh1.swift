@@ -275,8 +275,8 @@ class RendererMesh1: NSObject, MTKViewDelegate
         if (fov < 1.0) {
             fov = 1.0
         }
-        if (fov > 45.0) {
-            fov = 45.0
+        if (fov > 80.0) {
+            fov = 80.0
         }
         
         
