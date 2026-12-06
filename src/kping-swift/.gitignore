@@ -3,3 +3,7 @@ Build/
 Build/*
 DerivedData/*
 
+# Estado de usuario de Xcode (se regenera en cada build)
+*.xcuserstate
+xcuserdata/
+
