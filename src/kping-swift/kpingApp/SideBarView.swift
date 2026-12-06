@@ -97,6 +97,9 @@ struct SideBarView: View {
             }
             .aspectRatio(1, contentMode: .fit)
         }
+        #if os(iOS)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
     }
 }
 

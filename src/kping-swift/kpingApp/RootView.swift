@@ -29,7 +29,9 @@ struct RootView: View {
         #if os(iOS)
             NavigationStack(path: $uiState.path) {
                 SideBarView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .sheet(isPresented: $uiState.showAboutView) { AboutView() }
             .toolbar {
                 ToolbarItem(placement: .principal) {
